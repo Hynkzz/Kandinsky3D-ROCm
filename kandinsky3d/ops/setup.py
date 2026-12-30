@@ -31,6 +31,7 @@ def extension(name, folder, files, *, includes=(), flags=None):
 
 setup(
     name="kandinsky3d-ops",
+    license="Apache-2.0",
     version=f"0.1.5+torch{torch_version}.cu{cuda_version}.abi{abi}.sm{sm}",
     install_requires=[f"torch=={torch.__version__}"],
     packages=[],

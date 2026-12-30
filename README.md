@@ -338,3 +338,15 @@ separate Blender process.
 Both the attention backend and PyTorch version differ between the two
 environments, so their timing differences cannot be attributed to the
 attention backend alone.
+
+## License
+
+Except for third-party components identified in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), the code in this repository
+is licensed under the [Apache License, Version 2.0](LICENSE).
+
+This software contains source code provided by NVIDIA Corporation.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Model weights and external dependencies are subject to their respective
+licenses and terms; this repository's license does not replace them.
