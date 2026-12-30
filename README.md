@@ -14,9 +14,16 @@ map and a packed metallic-roughness map.
   <a href="https://habr.com/ru/companies/sberbank/articles/1126662/"><img alt="Habr article" src="https://img.shields.io/badge/Habr-Article-3A7086?logo=habr&amp;logoColor=white"></a>
 </p>
 
-[Weights](#model-weights) | [Setup](#before-you-start) |
+
+<div align="center">
+
+[Weights](#model-weights) |
+[Setup](#before-you-start) |
 [Inference](#generate-a-mesh) |
 [Inference texture pipeline](#texture-a-mesh)
+
+</div>
+
 
 ## Geometry pipeline
 
