@@ -87,6 +87,7 @@ received five votes. The percentages show how often each answer came first.
 | BLIP-3D | **55.8%** | 21.2% | 18.3% | 4.6% |
 | UltraShape 1.0 | **52.2%** | 23.9% | 19.5% | 4.4% |
 | TRELLIS.2 | **59.4%** | 19.4% | 17.0% | 4.2% |
+| Hunyuan3D 2.1 | **56.8%** | 20.3% | 19.2% | 3.7% |
 
 ### Geometry gallery
 
