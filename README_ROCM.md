@@ -58,14 +58,15 @@ and the installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of y
 **8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. Cards with enough memory
 take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), because no model has been generated on an 8 GB AMD card yet:
 
-* Geometry, shortened to 6 and 4 steps instead of 50 and 30: finished, peak 7.0 GB. One step of the detail stage took 46 s, so the full 30 steps would need over 20 minutes.
+* Geometry, full settings: 22 minutes with 30 steps in the detail stage, 14 minutes with `--steps 15`. Peak 6.5 GB.
 * Textures, default 20 steps: 4 minutes 15 seconds.
 
 If the texture model does not fit, `generate_texture.py` stores its weights as int8 (6 instead of 12 GB). On the barber chair the base colour of the six views then
 differs by 1.0 of 255 on average from the full weights; plain fp8 differs by 2.9. This is one object with 10 steps. `--weights full` keeps the original weights.
 Cards of the RX 5000 and 6000 series always use int8 here, because their bfloat16 products are slow (RX 6650 XT: 3.3 against 13.9 TFLOP/s in float16):
 the int8 layers compute in float16, with every row scaled so that nothing overflows. On the chair this changed the result no more than int8 itself.
-`generate.py --steps 15` halves the time of the slowest stage, at some loss of detail that has not been measured.
+`generate.py --steps 15` halves the time of the slowest stage. On the barber chair the surface moved by about 0.15% of its height on average, close to the
+0.12% that the measurement itself gives for two samplings of one mesh, and no difference was visible. This is one object.
 
 ## Status
 
