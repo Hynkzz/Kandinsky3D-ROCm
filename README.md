@@ -15,7 +15,9 @@ source .venv/bin/activate; source env_rocm.sh
 python generate.py input.png output.glb
 ```
 
-* The input image must be an RGBA cut-out. The DINOv3 weights need a licence click on Hugging Face first.
+* The input image must be an RGBA cut-out.
+* The Kandinsky3D weights are Apache 2.0 and download without an account. The geometry model also uses Meta's DINOv3 image encoder,
+  a separate model with its own licence: [request access](https://huggingface.co/facebook/dinov3-vith16plus-pretrain-lvd1689m) on Hugging Face first. Texturing does not need it.
 * Only RDNA cards can work, and only the RX 9070 XT has been tested. Vega and Instinct (`gfx9`) are not supported.
 * Windows, the ComfyUI nodes and `--remove-background` have not been tested on AMD.
 

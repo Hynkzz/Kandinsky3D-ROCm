@@ -82,8 +82,8 @@ on the A100, so only the arithmetic differs.
 * Sampling 20 steps with encoding and decoding took 77 s, against 33 to 38 s on the A100.
   The 30-step detail stage of the geometry took 356 s, against 204 s on the A100.
 
-Geometry: a car made from the same photo with the same seed on an A100 and on the RX 9070 XT differs by 12 mm on average at
-4.3 m length. Two seeds on the RX 9070 XT differ by 15 mm. Both meshes are closed.
+Geometry: an object made from the same photo with the same seed on an A100 and on the RX 9070 XT differs by 0.28 % of its length
+on average. Two seeds on the RX 9070 XT differ by 0.35 %. Both meshes are closed.
 
 ## What was changed
 
