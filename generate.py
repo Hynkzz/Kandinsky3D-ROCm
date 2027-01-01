@@ -27,6 +27,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override the pipeline face limit and simplify the output mesh to this target.",
     )
     parser.add_argument(
+        "--steps",
+        type=int,
+        default=None,
+        help="Steps of the detail stage, which takes most of the time (default: 30). Fewer are faster and less exact.",
+    )
+    parser.add_argument(
         "--remove-background",
         action="store_true",
         help="Run the pinned RMBG model on RGB input before geometry generation.",
@@ -39,6 +45,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.max_faces is not None and args.max_faces <= 0:
         parser.error("--max-faces must be a positive integer")
+    if args.steps is not None and args.steps <= 0:
+        parser.error("--steps must be a positive integer")
 
     from kandinsky3d import Kandinsky3DGeometryPipeline
     import torch
@@ -52,7 +60,9 @@ def main(argv: list[str] | None = None) -> None:
         pipe.postprocess["n_faces"] = args.max_faces
     with Image.open(args.image) as source:
         image = source.convert("RGB" if args.remove_background else "RGBA")
-        mesh = pipe(image, seed=args.seed, remove_background=args.remove_background).meshes[0]
+        mesh = pipe(
+            image, seed=args.seed, num_inference_steps=args.steps, remove_background=args.remove_background
+        ).meshes[0]
     output_path = Path(args.output)
     if not output_path.suffix:
         output_path = output_path.with_suffix(".glb")

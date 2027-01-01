@@ -22,6 +22,7 @@ from ...models.transformers.cogview_texture import Kandinsky3DTextureTransformer
 from ...reference_view import back_weights, find_views
 from ...rendering.blender import render_six_view, resolve_blender
 from ...texture_projection import run_def
+from ...runtime.flash_attn_backend import OwnAttention, has_fused_sdpa
 from ...utils.torch_utils import limit_conv_workspace, limit_image_workspace
 from ...uv_utils import prepare_mesh_uv
 from .output import Kandinsky3DTexturePipelineOutput
@@ -437,7 +438,8 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
             autocast_enabled = device.type == "cuda" and dtype in (torch.float16, torch.bfloat16)
             autocast = (torch.autocast("cuda", dtype=dtype, enabled=True)
                         if autocast_enabled else nullcontext())
-            with autocast:
+            attention = (nullcontext() if device.type != "cuda" or has_fused_sdpa(device) else OwnAttention())
+            with autocast, attention:
                 # Prompt zeros stay float32 inside the active autocast context.
                 prompt_embeds = torch.zeros(batch, 16, 4096, device=device)
                 cond = self.transformer(model_input, prompt_embeds, img_cond, t_batch,

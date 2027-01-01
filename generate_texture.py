@@ -69,7 +69,8 @@ def configure_offload(pipe, mode: str, *, gpu_id: int = 0) -> None:
     if mode == "model" and torch.version.hip:
         from kandinsky3d.utils.torch_utils import enable_staged_model_offload
 
-        enable_staged_model_offload(pipe, gpu_id)
+        # What the texture model needs besides its weights; on smaller cards part of its blocks comes from system memory.
+        enable_staged_model_offload(pipe, gpu_id, workspace=5 << 29)
     elif mode == "model":
         pipe.enable_model_cpu_offload(gpu_id=gpu_id)
     elif mode == "sequential":
