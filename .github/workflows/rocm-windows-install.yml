@@ -49,3 +49,14 @@ jobs:
           Write-Host '===== report'; Get-Content C:\k3d\report.txt
           if (-not (Select-String -Quiet 'installed in' C:\k3d\report.txt)) { exit 1 }
           exit 0
+      - name: First model, up to the download
+        shell: powershell
+        env:
+          K3D_GFX: gfx1032
+          HF_HUB_OFFLINE: 1   # no 15 GB for a computer without a card: the script has to report the failed download
+        run: |
+          New-Item -ItemType Directory C:\k3d\dinov3 | Out-Null; Set-Content C:\k3d\dinov3\model.safetensors 'empty'
+          irm https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/scripts/windows_generate.ps1 | iex
+          Write-Host '===== report'; Get-Content C:\k3d\report-model.txt
+          if (-not (Select-String -Quiet 'STOPPED: the download failed' C:\k3d\report-model.txt)) { exit 1 }
+          exit 0
