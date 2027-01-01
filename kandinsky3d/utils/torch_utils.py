@@ -91,7 +91,8 @@ def _tensors(module) -> dict:
     return {**dict(module.named_parameters()), **dict(module.named_buffers())}
 
 
-def _size(module) -> int:
+def module_size(module) -> int:
+    """Bytes of all parameters and buffers."""
     return sum(tensor.nbytes for tensor in _tensors(module).values())
 
 
@@ -101,17 +102,17 @@ def blocks_to_stream(module, device, workspace: int) -> list:
     Empty when the whole module fits, and for modules without a list of independent blocks.
     """
     room = cuda_workspace(device) - workspace
-    if _size(module) <= room:
+    if module_size(module) <= room:
         return []
     lists = [part for part in module.modules() if isinstance(part, torch.nn.ModuleList) and len(part)]
     if not lists:
         return []
-    blocks = list(max(lists, key=_size))
+    blocks = list(max(lists, key=module_size))
     if len({id(t) for block in blocks for t in _tensors(block).values()}) != sum(len(_tensors(b)) for b in blocks):
         return []  # blocks that share weights cannot come and go on their own
-    sizes = [_size(block) for block in blocks]
+    sizes = [module_size(block) for block in blocks]
     # Outside the list everything stays, and one streamed block at a time needs a place.
-    room -= _size(module) - sum(sizes) + max(sizes)
+    room -= module_size(module) - sum(sizes) + max(sizes)
     for index, size in enumerate(sizes):
         room -= size
         if room < 0:

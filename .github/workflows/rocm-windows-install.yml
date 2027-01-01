@@ -1,0 +1,27 @@
+# Installs the published kernels the way a user does, on a clean Windows without an AMD card.
+name: ROCm installer for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [rdna2]
+    paths: [install_rocm.ps1, scripts/windows_test.ps1, .github/workflows/rocm-windows-install.yml]
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        shell: powershell   # Windows PowerShell 5.1, which every Windows has
+        run: |
+          git archive -o C:\k3d.zip HEAD; Expand-Archive C:\k3d.zip C:\k3d
+          & C:\k3d\install_rocm.ps1 -Gfx gfx1032 -SkipChecks
+      - name: Use it
+        shell: powershell
+        run: |
+          Set-Location C:\k3d
+          & .venv\Scripts\python.exe -c "import torch, libmesh, libsparse, librope, librepair_ops, flex_gemm, triton, xatlas, kandinsky3d; print('imports work', torch.__version__, triton.__version__, librope.attention_dot2)"
+          if ($LASTEXITCODE) { exit 1 }
+          & .venv\Scripts\python.exe generate.py --help
+          if ($LASTEXITCODE) { exit 1 }
+          & .venv\Scripts\python.exe generate_texture.py --help | Select-Object -First 3; exit $LASTEXITCODE

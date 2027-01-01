@@ -33,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--blender", type=Path, help="Optional Blender executable; otherwise BLENDER_PATH or PATH.")
     parser.add_argument("--offload", choices=("model", "sequential", "none"), default="model",
                         help="Model placement while texturing.")
+    parser.add_argument("--weights", choices=("auto", "full", "int8"), default="auto",
+                        help="Texture model weights; auto takes int8 if the full model does not fit on the card.")
+    parser.add_argument("--steps", type=int, help="Steps of the detail stage (default: 30). Fewer are faster and less exact.")
     parser.add_argument("--material-guidance", type=float,
                         help="Guidance for metal and roughness (default: 1.5). Try 3 if other materials come out as metal.")
     return parser
@@ -60,6 +63,8 @@ def main(argv: list[str] | None = None) -> None:
     # Find mistakes now and not after the minutes the geometry takes.
     if args.max_faces <= 0:
         parser.error("--max-faces must be a positive integer")
+    if args.steps is not None and args.steps <= 0:
+        parser.error("--steps must be a positive integer")
     front_alpha = has_alpha(parser, args.image, args.remove_background)
     if args.back_image:
         has_alpha(parser, args.back_image, args.remove_background)
@@ -74,6 +79,8 @@ def main(argv: list[str] | None = None) -> None:
     mesh = output.with_name(f"{output.stem}_mesh.glb")
     output.parent.mkdir(parents=True, exist_ok=True)
     options = ["--dino", args.dino] if args.dino else []
+    if args.steps is not None:
+        options += ["--steps", args.steps]
     if args.remove_background and not front_alpha:
         options.append("--remove-background")
     run("generate.py", args.image, mesh, "--model", args.geo_model, "--max-faces", args.max_faces,
@@ -87,7 +94,7 @@ def main(argv: list[str] | None = None) -> None:
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         try:
             run("generate_texture.py", args.image, mesh, folder, "--model", args.tex_model, "--blender", blender,
-                "--offload", args.offload, "--seed", args.seed, *options)
+                "--offload", args.offload, "--weights", args.weights, "--seed", args.seed, *options)
         except subprocess.CalledProcessError as error:
             sys.exit(f"Texturing failed (code {error.returncode}). The untextured mesh is saved: {mesh}")
         shutil.move(Path(folder) / "textured_mesh.glb", output)

@@ -69,13 +69,3 @@ jobs:
         with:
           name: wheels-${{ matrix.gfx }}
           path: out
-      - name: Try the installer
-        shell: powershell   # Windows PowerShell 5.1, which every Windows has
-        run: |
-          Remove-Item -Recurse -Force C:\v
-          New-Item -ItemType Directory C:\k3d | Out-Null; git archive HEAD | tar -x -C C:\k3d
-          & C:\k3d\install_rocm.ps1 -Gfx ${{ matrix.gfx }} -Wheels $env:GITHUB_WORKSPACE\out -SkipChecks
-          Set-Location C:\k3d
-          & .venv\Scripts\python.exe -c "import torch, libmesh, libsparse, librope, librepair_ops, flex_gemm, triton, xatlas, kandinsky3d; print('imports work', torch.__version__, triton.__version__, librope.attention_dot2)"
-          if ($LASTEXITCODE) { exit 1 }
-          & .venv\Scripts\python.exe generate.py --help; exit $LASTEXITCODE

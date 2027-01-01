@@ -43,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Run the pinned RMBG model on RGB input before texturing.")
     parser.add_argument("--offload", choices=("model", "sequential", "none"), default="model",
                         help="Model placement strategy. Sequential uses less VRAM but runs slower.")
+    parser.add_argument("--weights", choices=("auto", "full", "int8"), default="auto",
+                        help="int8 halves the texture model (12 to 6 GB) and changes colours by about 1 of 255. "
+                             "auto: int8 if the full model does not fit on the card.")
     parser.add_argument("--seed", type=int, default=None,
                         help="Repeatable result. Without it every run uses new random noise.")
     parser.add_argument("--material-guidance", type=float, default=None,
@@ -65,12 +68,25 @@ def prepare_conditioning_image(image: Image.Image, *, remove_background: bool,
     return image.convert("RGBA")
 
 
+# Memory the texture model needs besides its weights; on smaller cards part of its blocks comes from system memory.
+TEXTURE_WORKSPACE = 3 << 29
+
+
+def configure_weights(pipe, weights: str, *, gpu_id: int = 0) -> None:
+    from kandinsky3d.utils.compact import compact_linears
+    from kandinsky3d.utils.torch_utils import cuda_workspace, module_size
+
+    fits = module_size(pipe.transformer) + TEXTURE_WORKSPACE <= cuda_workspace(torch.device("cuda", gpu_id))
+    if weights == "int8" or (weights == "auto" and not fits):
+        print("Texture model: int8 weights")
+        compact_linears(pipe.transformer)
+
+
 def configure_offload(pipe, mode: str, *, gpu_id: int = 0) -> None:
     if mode == "model" and torch.version.hip:
         from kandinsky3d.utils.torch_utils import enable_staged_model_offload
 
-        # What the texture model needs besides its weights; on smaller cards part of its blocks comes from system memory.
-        enable_staged_model_offload(pipe, gpu_id, workspace=5 << 29)
+        enable_staged_model_offload(pipe, gpu_id, workspace=TEXTURE_WORKSPACE)
     elif mode == "model":
         pipe.enable_model_cpu_offload(gpu_id=gpu_id)
     elif mode == "sequential":
@@ -173,6 +189,7 @@ def main(argv: list[str] | None = None) -> None:
     pipe = Kandinsky3DTexturePipeline.from_pretrained(
         model_id, torch_dtype=torch.bfloat16,
     )
+    configure_weights(pipe, args.weights)
     configure_offload(pipe, args.offload)
 
     generator = None
