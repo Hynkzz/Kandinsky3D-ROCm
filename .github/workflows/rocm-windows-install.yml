@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [rdna2]
-    paths: [install_rocm.ps1, scripts/windows_test.ps1, .github/workflows/rocm-windows-install.yml]
+    paths: [install_rocm.ps1, scripts/windows_test.ps1, scripts/windows_generate.ps1, .github/workflows/rocm-windows-install.yml]
 jobs:
   install:
     runs-on: windows-2022
