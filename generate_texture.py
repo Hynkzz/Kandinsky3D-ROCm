@@ -73,11 +73,13 @@ TEXTURE_WORKSPACE = 3 << 29
 
 
 def configure_weights(pipe, weights: str, *, gpu_id: int = 0) -> None:
-    from kandinsky3d.utils.compact import compact_linears
+    from kandinsky3d.utils.compact import compact_linears, slow_bfloat16
     from kandinsky3d.utils.torch_utils import cuda_workspace, module_size
 
-    fits = module_size(pipe.transformer) + TEXTURE_WORKSPACE <= cuda_workspace(torch.device("cuda", gpu_id))
-    if weights == "int8" or (weights == "auto" and not fits):
+    device = torch.device("cuda", gpu_id)
+    fits = module_size(pipe.transformer) + TEXTURE_WORKSPACE <= cuda_workspace(device)
+    # RX 5000 and 6000 are also faster this way, because int8 layers avoid their slow bfloat16 products
+    if weights == "int8" or (weights == "auto" and (not fits or slow_bfloat16(device))):
         print("Texture model: int8 weights")
         compact_linears(pipe.transformer)
 

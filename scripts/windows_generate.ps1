@@ -22,10 +22,20 @@
     "Kandinsky3D on Windows, first model, $(Get-Date -Format yyyy-MM-dd), $steps steps" | Set-Content -Encoding utf8 $Report
     $memory = Get-CimInstance Win32_OperatingSystem
     "system memory: {0:n1} of {1:n1} GB free" -f ($memory.FreePhysicalMemory / 1MB), ($memory.TotalVisibleMemorySize / 1MB) | Add-Content -Encoding utf8 $Report
+    function Report-Lines($lines) {   # without progress bars, harmless warnings and names
+        $lines | Where-Object { $_ -notmatch 'MIOpen: Warning|RemoteException|Loading|origami' -and ($_ -notmatch '\d/\d+ \[' -or $_ -match '100%') } | Select-Object -Last 60 |
+            ForEach-Object { $_.Replace($env:USERNAME, 'USER').Replace($env:COMPUTERNAME, 'COMPUTER') } | Add-Content -Encoding utf8 $Report
+    }
     $ErrorActionPreference = 'Continue'   # messages of native programs are not errors
     try {
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Root\install_rocm.ps1" -SkipChecks @card 2>&1 | ForEach-Object { "$_" } | Out-Host
         if ($LASTEXITCODE) { throw 'the installer failed' }
+        foreach ($test in @('rocm_speed_check.py'), @('rocm_ops_check.py', "$Root\.local\fps.npz", '--only', 'voxel_fps')) {
+            Write-Host "==> $($test[0])"
+            $name, $rest = $test
+            & $python -W ignore "tests\$name" @rest 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable lines | Out-Host
+            Report-Lines $lines
+        }
         Write-Host '==> shape model, 15 GB. An interrupted download goes on where it stopped.'
         & $python -c "from huggingface_hub import snapshot_download; snapshot_download('ai-forever/Kandinsky3D-geo')"
         if ($LASTEXITCODE) { throw 'the download failed; paste the line again to go on' }
@@ -34,8 +44,7 @@
         & $python -W ignore generate.py $image "$Root\output\chair.glb" --dino "$Root\dinov3" --steps $steps 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable lines | Out-Host
         $code = $LASTEXITCODE
         "finished with code $code in {0:n1} minutes" -f ((Get-Date) - $start).TotalMinutes | Add-Content -Encoding utf8 $Report
-        $lines | Where-Object { $_ -notmatch 'MIOpen: Warning|RemoteException|Loading' -and ($_ -notmatch '\d/\d+ \[' -or $_ -match '100%') } | Select-Object -Last 60 |
-            ForEach-Object { $_.Replace($env:USERNAME, 'USER').Replace($env:COMPUTERNAME, 'COMPUTER') } | Add-Content -Encoding utf8 $Report
+        Report-Lines $lines
     } catch { "STOPPED: $_" | Tee-Object -Variable stop | Add-Content -Encoding utf8 $Report; Write-Host $stop }
     Write-Host "`nFinished. Report: $Report"
     Start-Process notepad.exe $Report

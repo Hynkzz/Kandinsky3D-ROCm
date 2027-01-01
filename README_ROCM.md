@@ -63,6 +63,8 @@ take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), beca
 
 If the texture model does not fit, `generate_texture.py` stores its weights as int8 (6 instead of 12 GB). On the barber chair the base colour of the six views then
 differs by 1.0 of 255 on average from the full weights; plain fp8 differs by 2.9. This is one object with 10 steps. `--weights full` keeps the original weights.
+Cards of the RX 5000 and 6000 series always use int8 here, because their bfloat16 products are slow (RX 6650 XT: 3.3 against 13.9 TFLOP/s in float16):
+the int8 layers compute in float16, with every row scaled so that nothing overflows. On the chair this changed the result no more than int8 itself.
 `generate.py --steps 15` halves the time of the slowest stage, at some loss of detail that has not been measured.
 
 ## Status

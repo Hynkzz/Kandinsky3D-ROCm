@@ -28,6 +28,27 @@ def test_compact_linears():
         assert layer.weight is weight
 
 
+def test_bfloat16_through_float16():
+    """Cards with slow bfloat16 get the same answer, also for values far outside the range of float16."""
+    torch.manual_seed(0)
+    layer = torch.nn.Linear(300, 400, dtype=torch.bfloat16)
+    x = torch.randn(2, 50, 300) * torch.logspace(-6, 7, 50)[:, None]
+    x[0, 3], x[:, :, 5] = 0, x[:, :, 5] * 1000      # an empty row, and one channel that dominates
+    x = x.to(torch.bfloat16)
+    compact_linears(layer)
+    weight = layer.weight.double() * layer.weight_scale.double()
+    want = x.double() @ weight.T + layer.bias.double()
+    size = x.double().abs() @ weight.abs().T + layer.bias.double().abs()   # rounding errors grow with the summands
+    errors = {}
+    for choice in ("native", "float16"):
+        with mock.patch.dict("os.environ", KANDINSKY3D_ROCM_BF16=choice), torch.no_grad():
+            got = layer(x)
+        assert got.dtype == torch.bfloat16 and got.isfinite().all()
+        errors[choice] = ((got.double() - want).abs() / size).max().item()
+    print("bfloat16 product, largest relative error:", {name: f"{error:.2g}" for name, error in errors.items()})
+    assert errors["float16"] <= max(errors["native"], 2**-9)
+
+
 class Card(torch.Tensor):
     is_cuda = True   # by_rows asks for free memory only for tensors on the card
 
@@ -50,4 +71,5 @@ def test_by_rows():
 if __name__ == "__main__":
     test_compact_linears()
     test_by_rows()
+    test_bfloat16_through_float16()
     print("ALL OK")
