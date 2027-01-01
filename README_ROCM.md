@@ -55,8 +55,14 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 adapted from [flash-attention-rdna2](https://github.com/2kiss/flash-attention-rdna2). AMD's Triton 3.9 cannot compile for them either,
 and the installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of your card and estimates the time for the slowest stage.
 
-**8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. A shortened geometry run
-(6 and 4 steps instead of 50 and 30) finished on an 8 GB NVIDIA RTX 4060 with a peak of 7.0 GB. Cards with enough memory take the same path as before.
+**8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. Cards with enough memory
+take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), because no 8 GB AMD card has been tried yet:
+
+* Geometry, shortened to 6 and 4 steps instead of 50 and 30: finished, peak 7.0 GB. One step of the detail stage took 46 s, so the full 30 steps would need over 20 minutes.
+* Textures, default 20 steps: 4 minutes 15 seconds.
+
+If the texture model does not fit, `generate_texture.py` stores its weights as int8 (6 instead of 12 GB). On the barber chair the base colour of the six views then
+differs by 1.0 of 255 on average from the full weights; plain fp8 differs by 2.9. This is one object with 10 steps. `--weights full` keeps the original weights.
 `generate.py --steps 15` halves the time of the slowest stage, at some loss of detail that has not been measured.
 
 ## Status
