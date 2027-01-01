@@ -28,6 +28,18 @@ python generate_texture.py input.png output.glb textured/ --model weights/tex-bf
 
 Meshes above about 150,000 faces take long to unwrap. `generate.py --max-faces 150000` gives a suitable one.
 
+Or do both steps with one command. The back picture is optional:
+
+```sh
+python generate_textured.py front.png chair.glb --back-image back.png --tex-model weights/tex-bf16
+```
+
+![A barber chair generated and painted from two pictures](assets/image-to-textured.jpg)
+
+This chair took 11 minutes on an RX 9070 XT and has 98,852 faces. The shape comes from the front picture alone, so the column under the seat is
+invented and the lever on the side is missing. The back picture is only used for painting. The untextured mesh is saved as well, as
+`chair_mesh.glb`, and it stays there if the painting fails.
+
 The image must be an RGBA cut-out, as upstream. The DINOv3 encoder (`facebook/dinov3-vith16plus-pretrain-lvd1689m`)
 is gated on Hugging Face: accept its license there first, or pass a local copy with `--dino DIRECTORY`.
 
@@ -39,6 +51,7 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 | Textures: base colour, metallic, roughness | Working | about 2 minutes |
 | Repeatable results with `--seed` | Working, byte for byte | |
 | Second picture from behind, `--back-image` | Working | about 40 s more |
+| One command for both, `generate_textured.py` | Working | about 11 minutes |
 | ComfyUI nodes, `--remove-background`, Windows | Not tested | |
 
 ## A second picture from behind
