@@ -21,7 +21,7 @@ uv pip install -q -p "$PY" --index-url $INDEX --extra-index-url https://pypi.org
   "torch[device-$GPU_ARCH]==$TORCH" "torchvision[device-$GPU_ARCH]==$VISION" "rocm[libraries,devel,device-$GPU_ARCH]==$ROCM" "triton==$TRITON" \
   "setuptools>=77.0.3,<81" wheel ninja packaging psutil pybind11 numpy==2.1.3 scipy==1.15.1 trimesh==4.6.2 mapbox-earcut==2.0.0 libigl==2.6.1 opencv-python-headless==4.11.0.86 \
   diffusers==0.35.1 transformers==4.57.6 timm==1.0.22 "kornia>=0.8.2" huggingface-hub==0.35.3 accelerate==1.12.0 einops==0.8.1 safetensors OpenEXR==3.5.5 xatlas==0.0.9
-"$VENV/bin/rocm-sdk" init >/dev/null
+"$VENV/bin/rocm-sdk" init >/dev/null; echo "$GPU_ARCH" > "$VENV/gpu_arch"
 set +u; source "$VENV/bin/activate"; source ./env_rocm.sh; set -u
 export BUILD_TARGET=rocm GPU_ARCHS=$GPU_ARCH FORCE_CUDA=1 MAX_JOBS=${MAX_JOBS:-4}
 

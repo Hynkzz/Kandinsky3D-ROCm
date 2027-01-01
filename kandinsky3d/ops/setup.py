@@ -20,6 +20,8 @@ torch_version = torch.__version__.split("+")[0].replace(".", "")
 abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
 if ROCM:
     gfx = os.environ.get("PYTORCH_ROCM_ARCH") or torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    if re.search(r"\bgfx9", gfx):
+        raise SystemExit("The kernels assume 32-lane waves. gfx9 (Vega, Instinct) uses 64 and would give wrong results.")
     gpu = "rocm" + "".join(torch.version.hip.split(".")[:2]) + f".abi{abi}." + re.sub("[^a-z0-9]", "", gfx.lower())
 else:
     gpu = "cu" + torch.version.cuda.replace(".", "") + f".abi{abi}.sm" + re.sub("[^a-z0-9]", "", arch.lower())

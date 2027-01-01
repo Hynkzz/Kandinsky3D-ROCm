@@ -182,6 +182,40 @@ def knn(*r):
 
 run("pcd_knn", lambda: [a for a in (lambda r: r if isinstance(r, (list, tuple)) else [r])(libsparse.pcd_knn(gpu(qs), gpu(pc), 8, 0.05))], knn)
 
+# The field decoder: a thin shell of active voxels on the 1024 lattice, queried at voxel corners
+F = 1024
+n = rng.normal(size=(400000, 3))
+vx = np.unique(np.floor((n / np.linalg.norm(n, axis=1, keepdims=True) * 0.08 + 1) * F / 2).astype(np.int32), axis=0)
+corner = np.unique(vx[rng.integers(0, len(vx), 60000)] + rng.integers(0, 2, (60000, 3)), axis=0)
+ps, cs = ((vx + 0.5) / F * 2 - 1).astype(np.float32), (corner / F * 2 - 1).astype(np.float32)
+reach, unit = 3 * (1 - 1e-6) * np.sqrt(3) / F, lambda a: gpu((a + 1) / 2, torch.float32)
+qf, kf, vf = (gpu(rng.normal(size=(len(a), 96)).astype(np.float16)) for a in (cs, ps, ps))
+wt = gpu(rng.normal(size=(4, 3, 39, 24)) * 0.1, torch.float32)
+for K, r in ((32, 0.006), (32, 0.0)):
+    run(f"pcd_knn_{K}_{r:g}", lambda: list(libsparse.pcd_knn(unit(cs[:20000]), unit(ps), K, r)))
+attend = lambda K, r: libsparse.pcd_attn(unit(cs), qf.float(), unit(ps), kf.float(), vf.float(), wt, K, r / 2, F / 3 ** 0.5, r)  # noqa: E731
+run("pcd_attn", lambda: [attend(16, 0.01)])
+
+
+def mark():
+    used = torch.zeros(len(ps), dtype=torch.int32, device=D)
+    libsparse._CornerSupportTree(unit(ps)).mark(unit(cs[::7]), used, reach / 2)
+    return [used]
+
+
+run("corner_support", mark)
+
+
+def lattice():
+    from kandinsky3d.ops.decode_ops import _STENCIL
+    st = gpu(np.array([[(*r[:3], 0 if r[3] < 27 else 127) for r in s] for s in _STENCIL]), torch.int8)
+    bits, base, table, invalid = libsparse._lattice_index(gpu(np.c_[np.zeros(len(vx), np.int32), vx]), wt, F / 3 ** 0.5, reach)
+    out = libsparse._lattice_attention(gpu(cs), st, bits, base, 0, gpu(ps), qf, kf, vf, table)
+    return [out, bits, base * (bits != 0), table, invalid]
+
+
+run("lattice_attention", lattice, lambda y, *_: f"{close(attend(32, reach).cpu().numpy().astype(np.float64), 0.02)(y)} against pcd_attn, mean size {np.abs(y).mean():.3g}")
+
 # --- librepair_ops
 hole = trimesh.Trimesh(ball.vertices, ball.faces[np.linalg.norm(ball.triangles_center - [0, 0, 0.37], axis=1) > 0.1], process=False)
 e = hole.edges

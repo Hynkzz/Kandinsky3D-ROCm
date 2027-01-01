@@ -106,6 +106,7 @@ def enable_staged_model_offload(pipe, gpu_id: int = 0) -> None:
     without writing anything back. Inference only: changes made on the card are dropped.
     """
     from accelerate.hooks import ModelHook, add_hook_to_module
+    from accelerate.utils import send_to_device
 
     device, hooks = torch.device("cuda", gpu_id), []
 
@@ -131,11 +132,18 @@ def enable_staged_model_offload(pipe, gpu_id: int = 0) -> None:
                 for name, value in upload_tensors(self.host, device).items():
                     self.tensors[name].data = value
                 self.loaded = True
-            return args, kwargs
+            return send_to_device(args, device), send_to_device(kwargs, device)
+
+        def detach_hook(self, module):
+            self.unload()
+            return module
 
     pipe.remove_all_hooks()
     for name in dict.fromkeys(pipe.model_cpu_offload_seq.split("->")):
-        module = getattr(pipe, name).cpu()
+        module = getattr(pipe, name, None)
+        if not isinstance(module, torch.nn.Module):
+            continue
+        module.cpu()
         hooks.append(StagedOffload(module))
         add_hook_to_module(module, hooks[-1])
 

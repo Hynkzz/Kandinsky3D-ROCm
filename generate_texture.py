@@ -14,6 +14,9 @@ import os
 from pathlib import Path
 import warnings
 
+# ROCm reads this once, at the first call that touches the card. See "Lost pages" in README_ROCM.md.
+os.environ.setdefault("GPU_PINNED_MIN_XFER_SIZE", "1048576")
+
 import torch
 import trimesh
 from PIL import Image

@@ -75,7 +75,8 @@ on the A100, so only the arithmetic differs.
 | Roughness and metallic of the six views, mean | 0.40 of 255 | 0.18 of 255 |
 
 * This is the size of 16-bit rounding: against a 32-bit CPU reference one transformer step is off by 1.27 % on the card
-  and by 1.22 % with 16-bit arithmetic on the CPU.
+  and by 1.22 % with 16-bit arithmetic on the CPU. For the office chair the network was also run in 32-bit for all 20 steps:
+  the latents of the RX 9070 XT are 4.2 % away from that result, those of the A100 5.4 %.
 * Speckles in the roughness and metallic maps, and cloth painted as metal, appear on both cards in the same places.
 * The same `--seed` gives different noise in PyTorch 2.7 and 2.15, so equal seeds do not give equal pictures across versions.
 * Sampling 20 steps with encoding and decoding took 77 s, against 33 to 38 s on the A100.
@@ -93,7 +94,7 @@ Geometry: a car made from the same photo with the same seed on an A100 and on th
 | `ops/libmesh/vec_math.h` | New. HIP vector types already have operators, so `cutil_math.h` clashes with them. On ROCm this small header replaces it. |
 | lane masks | 64-bit masks for the cross-lane instructions, as HIP requires. |
 | `cuda::atomic_ref` | libcu++ is not available on ROCm. Compiler atomics do the same relaxed load and store. |
-| `ops/decode_ops.py` | Triton has `popc` and `ffs` only in its CUDA library. Plain integer forms work on both. |
+| `ops/decode_ops.py` | Triton has `popc` and `ffs` only in its CUDA library. ROCm gets plain integer forms; CUDA keeps its own. |
 | `utils/torch_utils.py` | Weights reach the card through two 32 MB pinned buffers. See below. |
 | `limit_conv_workspace` | The ROCm convolution library asked for 13.5 GB for one layer of the texture decoder. Large layers now run in overlapping strips. |
 | `generate_texture.py` | `--offload model` uses the staged copy on ROCm. |
@@ -116,7 +117,9 @@ the tested kernels (Ubuntu 7.0.0-48 and 7.0.0-56) the pages the card writes are 
 copy in the swap file can be dropped and read back with its old content. This needs a system that swaps, which a
 16 GB machine does while the weights are loading.
 
-`env_rocm.sh` and the package set `GPU_PINNED_MIN_XFER_SIZE=1048576`, which makes ROCm copy through its own buffer.
+`env_rocm.sh`, the package and `generate_texture.py` set `GPU_PINNED_MIN_XFER_SIZE=1048576`, which makes ROCm copy through its own buffer.
+ROCm reads the setting once, at the first use of the card. If your own script calls something like `torch.cuda.is_available()`
+before it imports `kandinsky3d`, source `env_rocm.sh` or set the variable yourself first.
 `tests/rocm_download_check.py` provokes the problem on purpose: on Ubuntu 7.0.0-56, 795 of 800 copies were wrong without
 the setting and none of 800 with it. The setting makes large copies slower (1 GB from the card: 6 instead of 38 GB/s,
 to the card: 19 instead of 39 GB/s). The run times above include it. The same may affect other PyTorch programs on ROCm. The kernel bug is tracked in
@@ -129,15 +132,16 @@ to the card: 19 instead of 39 GB/s). The run times above include it. The same ma
 `tests/rocm_offload_check.py` cover the staged copy, `tests/rocm_large_check.py` looks for wrong results in very large
 matrix products and sorts. None of them needs weights.
 
-On an NVIDIA RTX 4060 the changed kernels give output identical to the original code in all 27 saved results.
+On an NVIDIA RTX 4060 the native kernels give output identical to the original code in all 38 saved results, and the Triton check passes.
 The generation pipeline itself was not run on that card.
 
 Comparing the RTX 4060 with the RX 9070 XT: all mesh, voxel, nearest-neighbour and
 ray kernels give identical output on both cards. RMS norm, layer norm and SwiGLU differ in the last bit of about 0.01 % of values.
+The point attention of the field decoder differs by at most 0.000013.
 
 ## Limits
 
-* Only GPUs with 32-lane waves (RDNA). Vega and Instinct (`gfx9`) use 64 lanes; the installer stops there.
+* Only GPUs with 32-lane waves (RDNA). Vega and Instinct (`gfx9`) use 64 lanes; the installer and the kernel build stop there.
 * Tested on one card, an RX 9070 XT (`gfx1201`), on Ubuntu 26.04. Reports from other cards are welcome.
 * Windows, the ComfyUI nodes and `--remove-background` have not been tested.
 * Cards with less than 16 GB have not been tested. The geometry stage nearly fills 16 GB.

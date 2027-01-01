@@ -25,20 +25,24 @@ from kandinsky3d.ops import sparse
 from kandinsky3d.utils.torch_utils import cuda_workspace
 
 
-# Triton exposes popc/ffs only for CUDA. These forms compile on every backend.
-@triton.jit
-def _popc(x):
-    x = x.to(tl.uint32)
-    x = x - ((x >> 1) & 0x55555555)
-    x = (x & 0x33333333) + ((x >> 2) & 0x33333333)
-    x = (x + (x >> 4)) & 0x0F0F0F0F
-    return ((x * 0x01010101) >> 24).to(tl.int32)
+# Triton has popc/ffs only in its CUDA library, so ROCm gets plain integer forms.
+if torch.version.hip:
+    @triton.jit
+    def _popc(x):
+        x = x.to(tl.uint32)
+        x = x - ((x >> 1) & 0x55555555)
+        x = (x & 0x33333333) + ((x >> 2) & 0x33333333)
+        x = (x + (x >> 4)) & 0x0F0F0F0F
+        return ((x * 0x01010101) >> 24).to(tl.int32)
 
+    @triton.jit
+    def _ffs(x):
+        x = x.to(tl.int32)
+        return tl.where(x == 0, 0, _popc(x ^ (x - 1)))
+else:
+    from triton.language.extra.cuda import libdevice
 
-@triton.jit
-def _ffs(x):
-    x = x.to(tl.int32)
-    return tl.where(x == 0, 0, _popc(x ^ (x - 1)))
+    _popc, _ffs = libdevice.popc, libdevice.ffs
 
 
 # Sorted lattice support and sparse upsampler tiles
