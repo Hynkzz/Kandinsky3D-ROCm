@@ -36,3 +36,16 @@ jobs:
           & .venv\Scripts\python.exe generate.py --help
           if ($LASTEXITCODE) { exit 1 }
           & .venv\Scripts\python.exe generate_texture.py --help | Select-Object -First 3; exit $LASTEXITCODE
+  one-line:   # what scripts/windows_test.ps1 tells people to paste; without a card the tests fail and the report says so
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Paste the line
+        shell: powershell
+        env:
+          K3D_GFX: gfx1032
+        run: |
+          irm https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/scripts/windows_test.ps1 | iex
+          Write-Host '===== report'; Get-Content C:\k3d\report.txt
+          if (-not (Select-String -Quiet 'installed in' C:\k3d\report.txt)) { exit 1 }
+          exit 0

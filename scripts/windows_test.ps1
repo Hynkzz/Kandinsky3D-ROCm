@@ -13,13 +13,14 @@
     Expand-Archive -Force "$Root\source.zip" "$Root\source"; Remove-Item "$Root\source.zip"
     Copy-Item -Recurse -Force "$Root\source\*\*" $Root; Remove-Item -Recurse -Force "$Root\source"
     $start = Get-Date
+    $card = @(); if ($env:K3D_GFX) { $card = '-Gfx', $env:K3D_GFX }   # for computers where the card is not recognised
     $python = "$Root\.venv\Scripts\python.exe"
     "Kandinsky3D on Windows, $(Get-Date -Format yyyy-MM-dd)" | Set-Content -Encoding utf8 $Report
     Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name), driver $($_.DriverVersion)" } | Add-Content -Encoding utf8 $Report
     $ErrorActionPreference = 'Continue'   # messages of native programs are not errors
     try {
         # a separate process, because Windows does not run script files by default
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Root\install_rocm.ps1" -SkipChecks 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable lines | Out-Host
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Root\install_rocm.ps1" -SkipChecks @card 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable lines | Out-Host
         if ($LASTEXITCODE) { throw "the installer failed: $(($lines | Select-Object -Last 12) -join "`n")" }
         "installed in $([int]((Get-Date) - $start).TotalMinutes) minutes" | Add-Content -Encoding utf8 $Report
         Set-Location $Root
