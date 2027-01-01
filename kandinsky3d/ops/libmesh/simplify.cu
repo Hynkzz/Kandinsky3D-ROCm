@@ -920,9 +920,10 @@ std::vector<torch::Tensor> cuda_simplify(torch::Tensor v, torch::Tensor f, int n
         const int max_collapse = (n_faces - num_faces + 1) / 2;
         // On rough surfaces the strict limit can block almost every edge far above the target.
         // Loosen it once the allowed edges cannot cover the remaining reduction, before the
-        // loop spends the expensive ones. Chunks keep it: a global pass follows them.
+        // loop spends the expensive ones. Chunks with locked vertices keep it: a global pass follows.
         if (selected_edges.size(0) < max_collapse && !locked_vertices && min_normal_dot > loose_normal_dot) {
             min_normal_dot = loose_normal_dot;
+            --iter_idx; // Nothing was collapsed, so this was not a round.
             continue;
         }
         if (selected_edges.size(0) < 1) break;
