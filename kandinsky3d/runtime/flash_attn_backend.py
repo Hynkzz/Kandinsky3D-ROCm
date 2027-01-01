@@ -4,6 +4,7 @@
 import functools
 import math
 import os
+import warnings
 from contextlib import nullcontext
 from importlib.util import find_spec
 
@@ -36,7 +37,8 @@ def has_fused_sdpa(device):
         return True
     x = torch.ones(1, 1, 16, 64, device=device, dtype=torch.float16)
     try:
-        with sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]):
+        with warnings.catch_warnings(), sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]):
+            warnings.simplefilter("ignore")
             return bool((F.scaled_dot_product_attention(x, x, x) == 1).all())
     except RuntimeError:
         return False

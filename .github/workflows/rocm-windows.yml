@@ -26,9 +26,10 @@ jobs:
         run: |
           uv venv -q -p 3.12 C:\v
           uv pip install -q -p C:\v --index-url $env:INDEX --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match `
-            "torch==2.15.0+rocm$env:ROCM" "rocm[libraries,devel]==$env:ROCM" "setuptools>=77.0.3,<81" wheel ninja packaging numpy==2.1.3 pybind11
+            "torch[device-${{ matrix.gfx }}]==2.15.0+rocm$env:ROCM" "rocm[libraries,devel,device-${{ matrix.gfx }}]==$env:ROCM" "setuptools>=77.0.3,<81" wheel ninja packaging numpy==2.1.3 pybind11
           C:\v\Scripts\rocm-sdk.exe init
           C:\v\Scripts\rocm-sdk.exe path --root
+          C:\v\Scripts\python.exe -c "import torch; print(torch.__version__, torch.version.hip)"
           Get-PSDrive C, D | Format-Table Name, Free
       - name: Build
         shell: pwsh
