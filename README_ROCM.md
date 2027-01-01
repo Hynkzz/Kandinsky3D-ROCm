@@ -48,7 +48,7 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 | Card | State |
 |---|---|
 | RX 9070 XT (`gfx1201`), 16 GB | Used for everything in this file |
-| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | RX 6650 XT, Windows 11: attention and Triton checks pass, 26 of 27 kernel checks pass. The last, `voxel_fps`, was a fault of the test, which is corrected but not yet repeated on the card. No model has been generated yet |
+| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | RX 6650 XT, Windows 11: all attention, Triton and kernel checks pass. No model has been generated yet |
 | Other RDNA 1 to 4 cards | The installer knows them. Not tested |
 
 **RX 5000 and 6000.** PyTorch has no fast attention for these cards, so this repository brings its own kernel (`ops/curope/attention_dot2.cuh`),
