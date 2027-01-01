@@ -42,7 +42,7 @@ if (-not (Test-Path $Python)) {
     $env:UV_PYTHON_INSTALL_DIR = "$Local\python"; $env:UV_CACHE_DIR = "$Local\uv-cache"
     Run $uv venv -q --seed --managed-python -p 3.12 $Venv
 }
-Write-Host "==> PyTorch $Torch (several GB)"
+Write-Host "==> PyTorch $Torch (several GB, no output until it is done)"
 # pip, not uv: on Windows uv rejects AMD's wheel because one of its commands is called "amdclang++"
 Run $Python -m pip install -q --no-cache-dir --disable-pip-version-check --index-url $Index --extra-index-url https://pypi.org/simple `
     "torch[device-$Gfx]==$Torch" "torchvision[device-$Gfx]==$Vision" "rocm[libraries,device-$Gfx]==$Rocm" triton-windows==3.9.0.post30 `

@@ -35,7 +35,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           & .venv\Scripts\python.exe generate.py --help
           if ($LASTEXITCODE) { exit 1 }
-          & .venv\Scripts\python.exe generate_texture.py --help | Select-Object -First 3; exit $LASTEXITCODE
+          & .venv\Scripts\python.exe generate_texture.py --help; exit $LASTEXITCODE
   one-line:   # what scripts/windows_test.ps1 tells people to paste; without a card the tests fail and the report says so
     runs-on: windows-2022
     timeout-minutes: 60
