@@ -3,3 +3,6 @@ export GPU_ARCH="${GPU_ARCH:-gfx1201}"
 export ROCM_HOME="$(rocm-sdk path --root)"; export ROCM_PATH=$ROCM_HOME HIP_PATH=$ROCM_HOME HIP_HOME=$ROCM_HOME CUDA_HOME=$ROCM_HOME
 export PATH="$(rocm-sdk path --bin):$PATH" PYTORCH_ROCM_ARCH="$GPU_ARCH" HCC_AMDGPU_TARGET="$GPU_ARCH" AMDGPU_TARGETS="$GPU_ARCH"
 export TORCH_BLAS_PREFER_HIPBLASLT=0 TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1
+# Copy through ROCm's own buffer instead of mapping program memory into the card. Without this, results can
+# silently contain old data when the system swaps. See "Lost pages" in README_ROCM.md.
+export GPU_PINNED_MIN_XFER_SIZE="${GPU_PINNED_MIN_XFER_SIZE:-1048576}"

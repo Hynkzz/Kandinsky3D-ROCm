@@ -38,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Run the pinned RMBG model on RGB input before texturing.")
     parser.add_argument("--offload", choices=("model", "sequential", "none"), default="model",
                         help="Model placement strategy. Sequential uses less VRAM but runs slower.")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Repeatable result. Without it every run uses new random noise.")
     return parser
 
 
@@ -154,7 +156,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     configure_offload(pipe, args.offload)
 
-    textured = pipe(image, mesh)
+    generator = None
+    if args.seed is not None:
+        torch.manual_seed(args.seed)  # the image encoder draws from the global generator
+        generator = torch.Generator("cpu").manual_seed(args.seed)
+    textured = pipe(image, mesh, generator=generator)
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / "textured_mesh.glb"
     textured.mesh.export(str(output_path), file_type="glb")

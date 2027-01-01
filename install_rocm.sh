@@ -35,4 +35,5 @@ echo "==> Kandinsky3D kernels"
 rm -rf kandinsky3d/ops/build
 uv pip install -q -p "$PY" --no-build-isolation --no-deps --no-cache --reinstall ./kandinsky3d/ops ./kandinsky3d
 python tests/rocm_ops_check.py "$B/ops.npz"; python tests/rocm_triton_check.py 2>/dev/null
+python tests/rocm_download_check.py
 echo "Done: source .venv/bin/activate; source env_rocm.sh; python generate.py image.png mesh.glb"

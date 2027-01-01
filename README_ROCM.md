@@ -31,32 +31,56 @@ Meshes above about 150,000 faces take long to unwrap. `generate.py --max-faces 1
 The image must be an RGBA cut-out, as upstream. The DINOv3 encoder (`facebook/dinov3-vith16plus-pretrain-lvd1689m`)
 is gated on Hugging Face: accept its license there first, or pass a local copy with `--dino DIRECTORY`.
 
-## Results
+## Status
 
-Measured with `generate.py` at its default settings on an RX 9070 XT (16 GB) in a machine with 16 GB of system memory
-and 32 GB of swap:
-
-| Input | Time, including loading | Peak card memory | Lowest free system memory |
-|---|---|---|---|
-| Car 1, 594,890 faces | 548 s (other work was running) | 15.8 GB | 6.7 GB |
-| Car 2, 599,406 faces | 489 s | 15.9 GB | 7.4 GB |
-| Car 3, 596,518 faces | 477 s | 15.9 GB | 8.2 GB |
-| Car 3 with `--max-faces 150000`, fresh install | 508 s | 13.6 GB | 8.9 GB |
-
-* Most of the time is the 30-step detail stage, about 12 to 13 s per step.
-* Peak card memory includes blocks that PyTorch keeps cached. The card is nearly full, so close other programs that use it.
-* Repeatable: two separate full runs of car 1 with the same seed gave the same file, byte for byte.
-* Output is not identical to an NVIDIA run: the overall shape and the level of detail look the same, small features differ.
-
-`generate_texture.py` at its default settings, including loading:
-
-| Input | Time | Peak card memory |
+| Feature | Status | Time on an RX 9070 XT |
 |---|---|---|
-| Car 1, 147,318 faces | 145 s | 14.5 GB |
-| Car 3, 147,880 faces | 135 s | 14.4 GB |
+| Geometry, image to mesh | Working | about 8 minutes |
+| Textures: base colour, metallic, roughness | Working | about 2 minutes |
+| Repeatable results with `--seed` | Working, byte for byte | |
+| ComfyUI nodes, `--remove-background`, Windows | Not tested | |
 
-Body colour, tyres, windows, lamps and plates landed in the right places on both cars. Some dark streaks and smeared spots
-remain where the six views do not agree. The result was not compared with an NVIDIA run, so these may or may not be specific to this port.
+## System use
+
+Measured with one sample per second on an RX 9070 XT (16 GB, 304 W limit), Ryzen 5 7500F, 16 GB of system memory and
+32 GB of swap. All runs use the default settings and include loading.
+
+| | Geometry, 600,000 faces | Geometry, `--max-faces 80000` | Textures, 80,000 to 150,000 faces |
+|---|---|---|---|
+| Time | 466 to 478 s | 473 to 476 s | 116 to 135 s |
+| Peak card memory | 14.2 to 15.8 GB | 13.5 GB | 14.4 GB |
+| Lowest free system memory | 7.6 to 8.0 GB | 7.7 to 8.0 GB | 10.6 to 11.6 GB |
+| Highest swap use | 4.2 to 5.7 GB | 5.4 to 6.2 GB | 0.2 to 1.4 GB |
+| Card load, average | 84 to 86 % | 83 to 84 % | 51 to 59 % |
+| Board power, average / highest sample | 263 / 441 W | 256 / 432 W | 185 / 438 W |
+| Highest edge / hot spot temperature | 62 / 88 °C | 62 / 88 °C | 62 / 86 °C |
+| Energy | 33 to 34 Wh | 33 Wh | 6 Wh |
+
+* Peak card memory includes blocks that PyTorch keeps cached. The card is nearly full, so close other programs that use it.
+* The 30-step detail stage takes 355 s of the 478 s, the coarse stage 50 s, decoding 15 s.
+* System memory fills up while the weights load. That is why the swap setting under "Lost pages" matters.
+
+## Comparison with NVIDIA
+
+Textures: two chairs from the public [kandinsky3d-eval](https://github.com/mvp18/kandinsky3d-eval) set were painted on an
+NVIDIA A100 with the original code (PyTorch 2.7.1). The RX 9070 XT then started from the noise and the encoded inputs recorded
+on the A100, so only the arithmetic differs.
+
+| Difference between the cards | Office chair | Dining chair |
+|---|---|---|
+| Output of each of the 28 transformer blocks, first step | 0.5 to 1.2 % | 0.5 to 1.1 % |
+| Latents after 20 steps | 2.8 % | 1.5 % |
+| Base colour of the six views, mean | 0.20 of 255 | 0.07 of 255 |
+| Roughness and metallic of the six views, mean | 0.40 of 255 | 0.18 of 255 |
+
+* This is the size of 16-bit rounding: against a 32-bit CPU reference one transformer step is off by 1.27 % on the card
+  and by 1.22 % with 16-bit arithmetic on the CPU.
+* Speckles in the roughness and metallic maps, and cloth painted as metal, appear on both cards in the same places.
+* The same `--seed` gives different noise in PyTorch 2.7 and 2.15, so equal seeds do not give equal pictures across versions.
+* Sampling 20 steps with encoding and decoding took 77 s, against 33 to 38 s on the A100.
+
+Geometry: a car made from the same photo with the same seed on an A100 and on the RX 9070 XT differs by 12 mm on average at
+4.3 m length. Two seeds on the RX 9070 XT differ by 15 mm. Both meshes are closed.
 
 ## What was changed
 
@@ -81,6 +105,18 @@ kernel binary was fine and the card had 10 GB free. The kernel log showed the re
 exceeds resident system memory limit`. Copying the 13.7 GB of weights straight to the card left about that much system
 memory resident, and after that even a 5 KB kernel could not be loaded. With the staged copy the message is gone and
 about 9 GB of system memory stays free. If you see this error in another project, look at `journalctl -k`.
+
+### Lost pages
+
+While checking this port, a traced run came back with old data in 59 % to 83 % of the pages of five tensors. The
+computation was right, and there was no error. For copies above 64 KiB ROCm maps the program's own memory into the card. On
+the tested kernel (Ubuntu 7.0.0-48) the pages the card writes are not marked as changed, so a page that still has a
+copy in the swap file can be dropped and read back with its old content. This needs a system that swaps, which a
+16 GB machine does while the weights are loading.
+
+`env_rocm.sh` and the package set `GPU_PINNED_MIN_XFER_SIZE=1048576`, which makes ROCm copy through its own buffer.
+`tests/rocm_download_check.py` provokes the problem on purpose: 656 of 800 copies were wrong without the setting and
+none of 800 with it. The same may affect other PyTorch programs on ROCm.
 
 ## Checks
 

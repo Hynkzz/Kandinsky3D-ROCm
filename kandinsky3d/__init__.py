@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 """Kandinsky 3D in the diffusers layout.
 
 Classes resolve lazily: DiffusionPipeline.from_pretrained looks components up as
@@ -10,6 +11,10 @@ import json
 import os
 from pathlib import Path
 import sys
+
+# ROCm only, other systems ignore it: copy through the driver's own buffer. Pages that the card writes
+# directly can lose their new content when the system swaps (tests/rocm_download_check.py).
+os.environ.setdefault("GPU_PINNED_MIN_XFER_SIZE", "1048576")
 
 if sys.prefix != sys.base_prefix:
     _path = Path(sys.prefix) / "kandinsky3d.json"
