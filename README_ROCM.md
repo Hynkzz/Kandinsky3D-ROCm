@@ -42,7 +42,7 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 
 ## System use
 
-Measured with one sample per second on an RX 9070 XT (16 GB, 304 W limit), Ryzen 5 7500F, 16 GB of system memory and
+Measured on an RX 9070 XT (16 GB, 304 W limit), Ryzen 5 7500F, 16 GB of system memory and
 32 GB of swap. All runs use the default settings and include loading.
 
 | | Geometry, 600,000 faces | Geometry, `--max-faces 80000` | Textures, 80,000 to 150,000 faces |
@@ -52,11 +52,12 @@ Measured with one sample per second on an RX 9070 XT (16 GB, 304 W limit), Ryzen
 | Lowest free system memory | 7.6 to 8.0 GB | 7.7 to 8.0 GB | 10.6 to 11.6 GB |
 | Highest swap use | 4.2 to 5.7 GB | 5.4 to 6.2 GB | 0.2 to 1.4 GB |
 | Card load, average | 84 to 86 % | 83 to 84 % | 51 to 59 % |
-| Board power, average / highest sample | 263 / 441 W | 256 / 432 W | 185 / 438 W |
+| Board power, average | 255 W | 256 W | 190 W |
 | Highest edge / hot spot temperature | 62 / 88 °C | 62 / 88 °C | 62 / 86 °C |
 | Energy | 33 to 34 Wh | 33 Wh | 6 Wh |
 
 * Peak card memory includes blocks that PyTorch keeps cached. The card is nearly full, so close other programs that use it.
+* Averaged over 10 seconds the board power stays at or below the 304 W limit. Single readings of the sensor go above 400 W.
 * The 30-step detail stage takes 355 s of the 478 s, the coarse stage 50 s, decoding 15 s.
 * System memory fills up while the weights load. That is why the swap setting under "Lost pages" matters.
 
@@ -78,6 +79,7 @@ on the A100, so only the arithmetic differs.
 * Speckles in the roughness and metallic maps, and cloth painted as metal, appear on both cards in the same places.
 * The same `--seed` gives different noise in PyTorch 2.7 and 2.15, so equal seeds do not give equal pictures across versions.
 * Sampling 20 steps with encoding and decoding took 77 s, against 33 to 38 s on the A100.
+  The 30-step detail stage of the geometry took 356 s, against 204 s on the A100.
 
 Geometry: a car made from the same photo with the same seed on an A100 and on the RX 9070 XT differs by 12 mm on average at
 4.3 m length. Two seeds on the RX 9070 XT differ by 15 mm. Both meshes are closed.
@@ -110,13 +112,15 @@ about 9 GB of system memory stays free. If you see this error in another project
 
 While checking this port, a traced run came back with old data in 59 % to 83 % of the pages of five tensors. The
 computation was right, and there was no error. For copies above 64 KiB ROCm maps the program's own memory into the card. On
-the tested kernel (Ubuntu 7.0.0-48) the pages the card writes are not marked as changed, so a page that still has a
+the tested kernels (Ubuntu 7.0.0-48 and 7.0.0-56) the pages the card writes are not marked as changed, so a page that still has a
 copy in the swap file can be dropped and read back with its old content. This needs a system that swaps, which a
 16 GB machine does while the weights are loading.
 
 `env_rocm.sh` and the package set `GPU_PINNED_MIN_XFER_SIZE=1048576`, which makes ROCm copy through its own buffer.
-`tests/rocm_download_check.py` provokes the problem on purpose: 656 of 800 copies were wrong without the setting and
-none of 800 with it. The same may affect other PyTorch programs on ROCm.
+`tests/rocm_download_check.py` provokes the problem on purpose: on Ubuntu 7.0.0-56, 795 of 800 copies were wrong without
+the setting and none of 800 with it. The setting makes large copies slower (1 GB from the card: 6 instead of 38 GB/s,
+to the card: 19 instead of 39 GB/s). The run times above include it. The same may affect other PyTorch programs on ROCm. The kernel bug is tracked in
+[drm/amd#6003](https://gitlab.freedesktop.org/drm/amd/-/issues/6003).
 
 ## Checks
 
