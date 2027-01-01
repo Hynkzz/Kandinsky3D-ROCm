@@ -270,7 +270,9 @@ def run_tiles(h, blocks, tiles_per_axis, size, pad):
     boundaries = torch.arange(tiles_per_axis**3 + 1, device=h.device, dtype=torch.long) << 32
     offsets = torch.searchsorted(keys, boundaries).tolist()
     indexes = keys.int()
-    output = torch.empty_like(h.feats)
+    # A nearly full card has no room for a second copy: collect the result in system memory, then write it over the input.
+    crowded = h.feats.is_cuda and not torch.is_grad_enabled() and cuda_workspace(h.device) < 1.5 * h.feats.nbytes
+    output = torch.empty_like(h.feats, device="cpu" if crowded else None)
     for tile, (start, end) in enumerate(zip(offsets, offsets[1:])):
         if start == end:
             continue
@@ -283,8 +285,8 @@ def run_tiles(h, blocks, tiles_per_axis, size, pad):
             sub = type(h)(h.feats[idx], coords, h.shape, layout=layout)
             for block in blocks:
                 sub = block(sub, res=tiles_per_axis * size)
-            output[idx[core]] = sub.feats[core]
-    return output, None
+            output[idx[core].to(output.device)] = sub.feats[core].to(output.device)
+    return (h.feats.copy_(output) if crowded else output), None
 
 
 # Fused lattice attention

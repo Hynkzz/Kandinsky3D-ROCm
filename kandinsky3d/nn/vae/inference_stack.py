@@ -132,6 +132,12 @@ class SparseUpsample(torch.nn.Module):
         w = self.weight
         w = w.type_as(x.feats)
 
+        kept = x.get_spatial_cache().get("up_widx")
+        if kept is not None and x.feats.is_cuda and not torch.is_grad_enabled():
+            need = (len(x.feats) * w.size(0) + len(kept) * self.out_dim) * w.element_size()
+            if need > cuda_workspace(x.device):
+                return self._wrap(x, self._kept_children(x.feats, kept, w), x.get_spatial_cache()["up_coords"])
+
         # A fragmented occupancy cache may not fit the contiguous projection
         # and its gathered child rows, even with ample unused reserved memory.
         projected = len(x.feats) * w.size(0) * w.element_size()
@@ -173,10 +179,29 @@ class SparseUpsample(torch.nn.Module):
             )
             feats = h[inv_idx]
 
+        return self._wrap(x, feats, coords)
+
+    def _wrap(self, x, feats, coords):
         out = sp.SparseTensor(feats, coords.int())
         out._scale = tuple([s * self.patch_size for s in x._scale])
         out._spatial_cache = x._spatial_cache
 
+        return out
+
+    def _kept_children(self, parents, kept, w, step: int = 1 << 16):
+        """Only the children in ``kept``, in pieces: for cards that cannot hold every child of every parent at once."""
+        count, out = self.patch_size ** 3, None
+        for start in range(0, len(kept), step):
+            rows = kept[start:start + step]
+            used, inverse = torch.unique(rows // count, return_inverse=True)
+            source = parents[used]
+            part = torch.nn.functional.linear(source, w, self.bias.type_as(w)).view(-1, self.out_dim)
+            part = part[inverse * count + rows % count]
+            if self.use_skip:
+                part = self.skip(source)[inverse] + part
+            if out is None:
+                out = part.new_empty(len(kept), self.out_dim)
+            out[start:start + step] = part
         return out
 
 class SparseResBlock3d(torch.nn.Module):

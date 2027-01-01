@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     mesh.export(str(output_path), file_type="glb")
     print(f"Mesh saved to: {output_path}")
+    print(f"{len(mesh.faces)} faces, peak card memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GB")
 
 
 if __name__ == "__main__":
