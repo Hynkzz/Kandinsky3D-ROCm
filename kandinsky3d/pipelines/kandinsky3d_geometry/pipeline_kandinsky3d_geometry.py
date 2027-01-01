@@ -20,7 +20,7 @@ from ...dino_encoder import (
 from ...image_processor import Kandinsky3DImageCondition, Kandinsky3DImageProcessor, encode_dino_condition
 from ...mesh_processor import DetailAnchors, coarse_mesh_to_anchors, finalize_detail_mesh
 from ...models import AutoencoderHybrid, HybridFlowTransformerModel
-from ...utils.torch_utils import stage_timed, upload_tensors
+from ...utils.torch_utils import blocks_to_stream, stage_timed, stream_blocks, upload_tensors
 from ...schedulers import copy_flow_scheduler
 from .pipeline_output import Kandinsky3DGeometryPipelineOutput
 
@@ -199,6 +199,8 @@ class Kandinsky3DGeometryPipeline(DiffusionPipeline):
         return pipe
 
     _stage_device = None
+    # Card memory each transformer needs besides its weights. Blocks that do not fit next to it are streamed.
+    _stage_workspace = {"HybridFlowTransformerModel": 3 << 30}
 
     def enable_pinned_cpu_offload(self, gpu_id=0):
         """Keep weights in pinned host memory and upload only the current stage."""
@@ -235,9 +237,13 @@ class Kandinsky3DGeometryPipeline(DiffusionPipeline):
         if self._stage_device is None:
             yield
             return
-        buffers = dict(module.named_buffers())
-        state = upload_tensors({**dict(module.named_parameters()), **buffers}, self._stage_device)
-        with _reparametrize_module(module, state, strict=True, stack_weights=True):
+        blocks = blocks_to_stream(module, self._stage_device, self._stage_workspace.get(type(module).__name__, 0))
+        later = {id(tensor) for block in blocks for tensor in (*block.parameters(), *block.buffers())}
+        buffers = {name: host for name, host in module.named_buffers() if id(host) not in later}
+        state = {name: host for name, host in module.named_parameters() if id(host) not in later}
+        state = upload_tensors({**state, **buffers}, self._stage_device)
+        with (_reparametrize_module(module, state, strict=not blocks, stack_weights=True),
+              stream_blocks(blocks, self._stage_device)):
             yield
             for name, host in buffers.items():
                 host.copy_(module.get_buffer(name), non_blocking=True)

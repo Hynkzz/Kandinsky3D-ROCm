@@ -2,6 +2,7 @@
 import functools
 import gc
 import time
+from contextlib import contextmanager
 
 import torch
 
@@ -64,6 +65,63 @@ def upload_tensors(tensors: dict, device) -> dict:
     return out
 
 
+def _tensors(module) -> dict:
+    return {**dict(module.named_parameters()), **dict(module.named_buffers())}
+
+
+def _size(module) -> int:
+    return sum(tensor.nbytes for tensor in _tensors(module).values())
+
+
+def blocks_to_stream(module, device, workspace: int) -> list:
+    """Blocks of ``module`` that cannot stay on the card if ``workspace`` bytes have to remain free.
+
+    Empty when the whole module fits, and for modules without a list of blocks.
+    """
+    room = cuda_workspace(device) - workspace
+    if _size(module) <= room:
+        return []
+    lists = [part for part in module.modules() if isinstance(part, torch.nn.ModuleList) and len(part)]
+    if not lists:
+        return []
+    blocks = list(max(lists, key=_size))
+    sizes = [_size(block) for block in blocks]
+    # Outside the list everything stays, and one streamed block at a time needs a place.
+    room -= _size(module) - sum(sizes) + max(sizes)
+    for index, size in enumerate(sizes):
+        room -= size
+        if room < 0:
+            return blocks[index:]
+    return []
+
+
+@contextmanager
+def stream_blocks(blocks, device):
+    """Load each block just before it runs and free it right after. Inference only."""
+    handles, loaded = [], {}
+
+    def load(block, *_):
+        tensors = _tensors(block)
+        loaded[block] = [(tensor, tensor.data) for tensor in tensors.values()]
+        for name, value in upload_tensors({name: tensor.data for name, tensor in tensors.items()}, device).items():
+            tensors[name].data = value
+
+    def free(block, *_):
+        for tensor, host in loaded.pop(block, ()):
+            tensor.data = host
+
+    try:
+        for block in blocks:
+            handles.append(block.register_forward_pre_hook(load))
+            handles.append(block.register_forward_hook(free, always_call=True))
+        yield
+    finally:
+        for handle in handles:
+            handle.remove()
+        for block in list(loaded):
+            free(block)
+
+
 def limit_conv_workspace(module, limit: int = 1 << 29) -> None:
     """Run large unit-stride 2D convolutions of ``module`` in horizontal strips on ROCm.
 
@@ -99,8 +157,10 @@ def limit_conv_workspace(module, limit: int = 1 << 29) -> None:
             layer.forward = forward.__get__(layer)
 
 
-def enable_staged_model_offload(pipe, gpu_id: int = 0) -> None:
+def enable_staged_model_offload(pipe, gpu_id: int = 0, workspace: int = 0) -> None:
     """``enable_model_cpu_offload`` with :func:`upload_tensors`: one model on the card at a time.
+
+    A model that leaves less than ``workspace`` bytes free streams part of its blocks.
 
     The host copies stay where they are (often file backed), so unloading frees the card
     without writing anything back. Inference only: changes made on the card are dropped.
@@ -114,12 +174,13 @@ def enable_staged_model_offload(pipe, gpu_id: int = 0) -> None:
         execution_device = device
 
         def __init__(self, module):
-            self.tensors = {**dict(module.named_parameters()), **dict(module.named_buffers())}
+            self.tensors = _tensors(module)
             self.host = {name: tensor.data for name, tensor in self.tensors.items()}
-            self.loaded = False
+            self.loaded, self.stream = False, None
 
         def unload(self):
             if self.loaded:
+                self.stream.__exit__(None, None, None)
                 for name, tensor in self.tensors.items():
                     tensor.data = self.host[name]
                 self.loaded = False
@@ -129,8 +190,13 @@ def enable_staged_model_offload(pipe, gpu_id: int = 0) -> None:
                 for hook in hooks:
                     hook.unload()
                 flush()
-                for name, value in upload_tensors(self.host, device).items():
+                blocks = blocks_to_stream(module, device, workspace)
+                later = {id(tensor) for block in blocks for tensor in _tensors(block).values()}
+                now = {name: host for name, host in self.host.items() if id(self.tensors[name]) not in later}
+                for name, value in upload_tensors(now, device).items():
                     self.tensors[name].data = value
+                self.stream = stream_blocks(blocks, device)
+                self.stream.__enter__()
                 self.loaded = True
             return send_to_device(args, device), send_to_device(kwargs, device)
 

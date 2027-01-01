@@ -17,7 +17,7 @@ def fused_ops():
         except ImportError:
             _curope = custom_ops.load_ext(
                 "curope",
-                headers=["attention.cuh"],
+                headers=["attention.cuh", "attention_dot2.cuh"],
                 sources=["rope.cu"],
                 source_root=os.path.join(os.path.dirname(__file__), "curope"),
                 verbose=True,

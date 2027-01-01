@@ -5,6 +5,7 @@
 #include <c10/cuda/CUDAException.h>
 #if defined(USE_ROCM) || defined(__HIP__) || defined(__HIP_PLATFORM_AMD__)
 #define KANDINSKY3D_ROCM 1
+#include "attention_dot2.cuh" // for cards that PyTorch's fused attention does not support
 #else
 #include "attention.cuh" // PTX tensor-core attention: NVIDIA only. ROCm uses PyTorch SDPA.
 #endif
@@ -238,7 +239,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     });
     m.def("layer_norm", &norm_cuda<true>);
     m.def("swiglu", &swiglu_cuda);
-#ifndef KANDINSKY3D_ROCM
+#ifdef KANDINSKY3D_ROCM
+    m.def("attention_dot2", &dot2::attention, pybind11::arg("q"), pybind11::arg("k"), pybind11::arg("v"),
+          pybind11::arg("window") = -1);
+#else
     m.def("attention", &kandi::attention);
     m.def("windowed_attention", &kandi::windowed_attention);
 #endif

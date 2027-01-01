@@ -1,0 +1,63 @@
+# Builds the native kernels for AMD cards on Windows, so users need neither Visual Studio nor the ROCm headers.
+name: ROCm wheels for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [rdna2]
+    paths: [kandinsky3d/ops/**, .github/workflows/rocm-windows.yml]
+env:
+  INDEX: https://stable.repo.amd.com/rocm/whl-next/
+  ROCM: 10.2.0
+  FLEX: 6dd94a859c26ee8246888502eada3dd8ad85532e
+jobs:
+  wheels:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        gfx: [gfx1032]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: {enable-cache: false}
+      - name: ROCm and PyTorch
+        shell: pwsh
+        run: |
+          uv venv -q -p 3.12 C:\v
+          uv pip install -q -p C:\v --index-url $env:INDEX --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match `
+            "torch==2.15.0+rocm$env:ROCM" "rocm[libraries,devel]==$env:ROCM" "setuptools>=77.0.3,<81" wheel ninja packaging numpy==2.1.3 pybind11
+          C:\v\Scripts\rocm-sdk.exe init
+          C:\v\Scripts\rocm-sdk.exe path --root
+          Get-PSDrive C, D | Format-Table Name, Free
+      - name: Build
+        shell: pwsh
+        env:
+          GFX: ${{ matrix.gfx }}
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul 2>&1 && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] } }
+          $root = (C:\v\Scripts\rocm-sdk.exe path --root | Select-Object -Last 1).Trim()
+          $env:ROCM_HOME = $env:ROCM_PATH = $env:HIP_PATH = $env:HIP_HOME = $env:CUDA_HOME = $root
+          $env:PATH = "C:\v\Scripts;$root\bin;$root\lib\llvm\bin;$env:PATH"
+          $env:DISTUTILS_USE_SDK = 1; $env:MAX_JOBS = 4; $env:FORCE_CUDA = 1; $env:BUILD_TARGET = 'rocm'
+          $env:PYTORCH_ROCM_ARCH = $env:HCC_AMDGPU_TARGET = $env:GPU_ARCHS = $env:GFX
+          git clone -q https://github.com/JeffreyXiang/FlexGEMM flex; git -C flex checkout -q $env:FLEX
+          @'
+          import re
+          s = open('flex/setup.py').read().replace('c++17', 'c++20')   # torch 2.15 headers need C++20
+          s = re.sub(r', "-Xcompiler=[^"]*"', '', s)                     # clang is the compiler here, not nvcc
+          open('flex/setup.py', 'w').write(s)
+          '@ | python -
+          New-Item -ItemType Directory out | Out-Null
+          $bad = 0
+          foreach ($p in 'kandinsky3d/ops', 'flex') {
+            uv build -q --wheel --no-build-isolation -p C:\v -o out $p 2>&1 | Tee-Object "out/$(Split-Path $p -Leaf).log" | Select-Object -Last 60
+            if ($LASTEXITCODE) { $bad = 1 }
+          }
+          Get-ChildItem out; exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wheels-${{ matrix.gfx }}
+          path: out
