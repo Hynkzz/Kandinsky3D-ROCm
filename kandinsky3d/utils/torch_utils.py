@@ -5,6 +5,7 @@ import time
 from contextlib import contextmanager
 
 import torch
+import torch.nn.functional as F
 
 
 def cuda_workspace(device):
@@ -145,39 +146,114 @@ def stream_blocks(blocks, device):
             free(block)
 
 
+def _conv_in_strips(conv, source, height: int, rows: int):
+    """Apply ``conv`` to an image of which ``source(start, stop)`` returns some rows.
+
+    Strips overlap by the kernel radius, so each output value is computed from the same inputs.
+    """
+    (ph, pw), out = conv.padding, None
+    for start in range(0, height, rows):
+        stop = min(start + rows, height)
+        strip = source(max(0, start - ph), min(height, stop + ph))
+        strip = F.pad(strip, (pw, pw, max(0, ph - start), max(0, stop + ph - height)))
+        part = F.conv2d(strip.to(conv.weight.dtype), conv.weight, conv.bias)
+        if out is None:
+            out = part.new_empty((*part.shape[:-2], height, part.shape[-1]))
+        out[..., start:stop, :] = part
+        del strip, part
+    return out
+
+
+def _strip_rows(conv, channels: int, width: int, batch: int, limit: int) -> int:
+    (kh, kw), size = conv.kernel_size, conv.weight.element_size()
+    return max(16, limit // max(batch * channels * width * kh * kw * size, 1))
+
+
+def _same_size(conv) -> bool:
+    return (type(conv) is torch.nn.Conv2d and conv.stride == (1, 1) and conv.dilation == (1, 1)
+            and conv.groups == 1 and conv.padding_mode == "zeros" and not isinstance(conv.padding, str)
+            and conv.kernel_size == tuple(2 * p + 1 for p in conv.padding))
+
+
 def limit_conv_workspace(module, limit: int = 1 << 29) -> None:
     """Run large unit-stride 2D convolutions of ``module`` in horizontal strips on ROCm.
 
     The ROCm convolution library unfolds the whole input for some sizes: one 3x3 layer of the
-    1536x1024 texture decoder asks for 13.5 GB. Strips overlap by the kernel radius, so each
-    output value is computed from the same inputs.
+    1536x1024 texture decoder asks for 13.5 GB.
     """
     if not torch.version.hip:
         return
 
     def forward(self, x):
-        (kh, kw), (ph, pw), height = self.kernel_size, self.padding, x.shape[-2]
-        per_row = x.shape[0] * x.shape[1] * x.shape[-1] * kh * kw * x.element_size()
-        rows = max(16, limit // max(per_row, 1))
-        if rows >= height:
+        rows = _strip_rows(self, x.shape[1], x.shape[-1], x.shape[0], limit)
+        if rows >= x.shape[-2]:
             return self._conv_forward(x, self.weight, self.bias)
-        out = None
-        for start in range(0, height, rows):
-            stop = min(start + rows, height)
-            top, bottom = max(0, ph - start), max(0, stop + ph - height)
-            strip = x[..., max(0, start - ph):min(height, stop + ph), :]
-            part = torch.nn.functional.conv2d(
-                torch.nn.functional.pad(strip, (pw, pw, top, bottom)), self.weight, self.bias)
-            if out is None:
-                out = part.new_empty((*part.shape[:-2], height, part.shape[-1]))
-            out[..., start:stop, :] = part
-        return out
+        return _conv_in_strips(self, lambda start, stop: x[..., start:stop, :], x.shape[-2], rows)
 
     for layer in module.modules():
-        if (type(layer) is torch.nn.Conv2d and layer.stride == (1, 1) and layer.dilation == (1, 1)
-                and layer.groups == 1 and layer.padding_mode == "zeros" and not isinstance(layer.padding, str)
-                and layer.kernel_size == tuple(2 * p + 1 for p in layer.padding)):
+        if _same_size(layer):
             layer.forward = forward.__get__(layer)
+
+
+def limit_image_workspace(vae, limit: int = 1 << 28) -> None:
+    """Let the widest blocks of a Diffusers image VAE run in strips when the card is short of memory.
+
+    Unlike tiled decoding this leaves no seams: group normalization still uses the whole image.
+    Blocks that fit keep their usual path.
+    """
+    from diffusers.models.resnet import ResnetBlock2D
+    from diffusers.models.upsampling import Upsample2D
+
+    def normalized(norm, x):
+        """Rows of ``silu(norm(x))``, computed on demand."""
+        batch, channels, height, width = x.shape
+        groups, count = norm.num_groups, channels // norm.num_groups * height * width
+        strips = [x[..., i:i + 64, :] for i in range(0, height, 64)]
+        mean = sum(s.float().reshape(batch, groups, -1).sum(-1, keepdim=True).double() for s in strips) / count
+        mean = mean.float()
+        var = sum((s.float().reshape(batch, groups, -1) - mean).square_().sum(-1, keepdim=True).double() for s in strips)
+        scale = (var / count + norm.eps).rsqrt().float()
+        mean, scale = (t.expand(-1, -1, channels // groups).reshape(batch, channels, 1, 1) for t in (mean, scale))
+        gain, shift = (t.float().view(1, -1, 1, 1) for t in (norm.weight, norm.bias))
+
+        def rows(start, stop):
+            return F.silu((x[..., start:stop, :].float() - mean).mul_(scale).mul_(gain).add_(shift), inplace=True)
+
+        return rows
+
+    def convolve(norm, conv, x):
+        rows = _strip_rows(conv, x.shape[1], x.shape[-1], x.shape[0], limit)
+        return _conv_in_strips(conv, normalized(norm, x), x.shape[-2], rows)
+
+    def resnet(self, x, temb=None, *args, **kwargs):
+        widest = max(self.out_channels / self.in_channels, 1)
+        if temb is not None or not x.is_cuda or cuda_workspace(x.device) >= 7 * widest * x.nbytes:
+            return type(self).forward(self, x, temb, *args, **kwargs)
+        hidden = convolve(self.norm1, self.conv1, x)
+        hidden = convolve(self.norm2, self.conv2, hidden)
+        if self.conv_shortcut is not None:
+            x = self.conv_shortcut(x)
+        return hidden.add_(x).div_(self.output_scale_factor)
+
+    def upsample(self, x, output_size=None, *args, **kwargs):
+        if output_size is not None or not x.is_cuda or cuda_workspace(x.device) >= 16 * x.nbytes:
+            return type(self).forward(self, x, output_size, *args, **kwargs)
+
+        def rows(start, stop):   # nearest neighbour: output row i shows input row i // 2
+            part = x[..., start // 2:(stop + 1) // 2, :].repeat_interleave(2, -1).repeat_interleave(2, -2)
+            return part[..., start % 2:start % 2 + stop - start, :]
+
+        return _conv_in_strips(self.conv, rows, 2 * x.shape[-2],
+                               _strip_rows(self.conv, x.shape[1], 2 * x.shape[-1], x.shape[0], limit))
+
+    for layer in vae.modules():
+        if (type(layer) is ResnetBlock2D and layer.upsample is None and layer.downsample is None
+                and layer.time_emb_proj is None and isinstance(layer.nonlinearity, torch.nn.SiLU)
+                and _same_size(layer.conv1) and _same_size(layer.conv2)):
+            layer.forward = resnet.__get__(layer)
+        elif (type(layer) is Upsample2D and layer.use_conv and layer.interpolate and layer.norm is None
+                and not layer.use_conv_transpose and _same_size(layer.conv)):
+            layer.forward = upsample.__get__(layer)
 
 
 def enable_staged_model_offload(pipe, gpu_id: int = 0, workspace: int = 0) -> None:

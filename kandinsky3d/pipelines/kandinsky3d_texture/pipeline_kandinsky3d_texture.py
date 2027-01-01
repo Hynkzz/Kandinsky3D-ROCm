@@ -22,7 +22,7 @@ from ...models.transformers.cogview_texture import Kandinsky3DTextureTransformer
 from ...reference_view import back_weights, find_views
 from ...rendering.blender import render_six_view, resolve_blender
 from ...texture_projection import run_def
-from ...utils.torch_utils import limit_conv_workspace
+from ...utils.torch_utils import limit_conv_workspace, limit_image_workspace
 from ...uv_utils import prepare_mesh_uv
 from .output import Kandinsky3DTexturePipelineOutput
 
@@ -61,6 +61,7 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
             pbr_start=pbr_start,
         )
         limit_conv_workspace(vae)
+        limit_image_workspace(vae)
         self.vae_scale_factor = 2 ** (len(vae.config.block_out_channels) - 1)
 
     @classmethod

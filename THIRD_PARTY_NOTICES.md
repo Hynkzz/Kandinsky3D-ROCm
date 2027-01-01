@@ -13,6 +13,12 @@ The NVIDIA code is governed by the NVIDIA EULA referenced in that notice,
 and is excluded from the Apache License 2.0 grant for this repository's
 own code.
 
+## flash-attention-rdna2
+
+`kandinsky3d/ops/curope/attention_dot2.cuh` is adapted from `kernels/fa_forward.hip` of
+[flash-attention-rdna2](https://github.com/2kiss/flash-attention-rdna2), licensed under the Apache License 2.0.
+The file lists the changes.
+
 ## Model weights and external dependencies
 
 Model weights and external dependencies retain their respective licenses
