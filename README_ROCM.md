@@ -48,7 +48,7 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 | Card | State |
 |---|---|
 | RX 9070 XT (`gfx1201`), 16 GB | Used for everything in this file |
-| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | RX 6650 XT, Windows 11: all attention, Triton and kernel checks pass. No model has been generated yet |
+| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | RX 6650 XT, Windows 11: all attention, Triton and kernel checks pass. First model, the barber chair with 15 steps: 66 minutes, peak 6.9 GB, before the detail model got int8 weights. Textures not tried yet |
 | Other RDNA 1 to 4 cards | The installer knows them. Not tested |
 
 **RX 5000 and 6000.** PyTorch has no fast attention for these cards, so this repository brings its own kernel (`ops/curope/attention_dot2.cuh`),
@@ -56,10 +56,14 @@ adapted from [flash-attention-rdna2](https://github.com/2kiss/flash-attention-rd
 and the installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of your card and estimates the time for the slowest stage.
 
 **8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. Cards with enough memory
-take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), because no model has been generated on an 8 GB AMD card yet:
+take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), which allows comparing with the full weights:
 
-* Geometry, full settings: 22 minutes with 30 steps in the detail stage, 14 minutes with `--steps 15`. Peak 6.5 GB.
+* Geometry: 22 minutes with 30 steps in the detail stage, 13 minutes with `--steps 15`. Peak 6.3 GB.
 * Textures, default 20 steps: 4 minutes 15 seconds.
+
+If the detail model does not fit, `generate.py` converts its weights to int8 while loading them onto the card (4 instead of 8 GB, no system memory needed).
+The barber chair then moved by 0.12% of its height on average, as much as two samplings of one mesh differ. `--weights full` keeps the original weights
+and loads the blocks that do not fit for every pass.
 
 If the texture model does not fit, `generate_texture.py` stores its weights as int8 (6 instead of 12 GB). On the barber chair the base colour of the six views then
 differs by 1.0 of 255 on average from the full weights; plain fp8 differs by 2.9. This is one object with 10 steps. `--weights full` keeps the original weights.

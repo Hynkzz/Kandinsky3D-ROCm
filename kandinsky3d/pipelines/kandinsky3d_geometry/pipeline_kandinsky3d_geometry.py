@@ -1,6 +1,6 @@
 # Modified for AMD ROCm support in 2027, see README_ROCM.md
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from torch.nn.utils.stateless import _reparametrize_module
 from functools import wraps
 from pathlib import Path
@@ -20,7 +20,8 @@ from ...dino_encoder import (
 from ...image_processor import Kandinsky3DImageCondition, Kandinsky3DImageProcessor, encode_dino_condition
 from ...mesh_processor import DetailAnchors, coarse_mesh_to_anchors, finalize_detail_mesh
 from ...models import AutoencoderHybrid, HybridFlowTransformerModel
-from ...utils.torch_utils import blocks_to_stream, stage_timed, stream_blocks, upload_tensors
+from ...utils.compact import compact_size, compact_upload
+from ...utils.torch_utils import blocks_to_stream, cuda_workspace, module_size, stage_timed, stream_blocks, upload_tensors
 from ...schedulers import copy_flow_scheduler
 from .pipeline_output import Kandinsky3DGeometryPipelineOutput
 
@@ -199,8 +200,20 @@ class Kandinsky3DGeometryPipeline(DiffusionPipeline):
         return pipe
 
     _stage_device = None
-    # Card memory each transformer needs besides its weights. Blocks that do not fit next to it are streamed.
-    _stage_workspace = {"HybridFlowTransformerModel": 3 << 30}
+    # "full", "int8" (half the card memory, about 1% error in the weights) or "auto": int8 if only that fits on the card.
+    transformer_weights = "auto"
+
+    def _stage_plan(self, module):
+        """(bytes the module needs besides its weights, whether to use int8 weights)."""
+        if not isinstance(module, HybridFlowTransformerModel):
+            return 0, False
+        tokens = module.config.dit_config["latent_res"] / 32768
+        full, tight = int(3 * tokens * 2**30), int(2.2 * tokens * 2**30)   # blocks work in pieces when memory is tight
+        if self.transformer_weights != "auto":
+            return full, self.transformer_weights == "int8"
+        room = cuda_workspace(self._stage_device)
+        compact = module_size(module) + full > room >= compact_size(module) + tight
+        return tight if compact else full, compact
 
     def enable_pinned_cpu_offload(self, gpu_id=0):
         """Keep weights in pinned host memory and upload only the current stage."""
@@ -237,12 +250,14 @@ class Kandinsky3DGeometryPipeline(DiffusionPipeline):
         if self._stage_device is None:
             yield
             return
-        blocks = blocks_to_stream(module, self._stage_device, self._stage_workspace.get(type(module).__name__, 0))
+        workspace, compact = self._stage_plan(module)
+        blocks = [] if compact else blocks_to_stream(module, self._stage_device, workspace)
         later = {id(tensor) for block in blocks for tensor in (*block.parameters(), *block.buffers())}
         buffers = {name: host for name, host in module.named_buffers() if id(host) not in later}
         state = {name: host for name, host in module.named_parameters() if id(host) not in later}
-        state = upload_tensors({**state, **buffers}, self._stage_device)
-        with (_reparametrize_module(module, state, strict=not blocks, stack_weights=True),
+        upload = (compact_upload(module, {**state, **buffers}, self._stage_device) if compact
+                  else nullcontext(upload_tensors({**state, **buffers}, self._stage_device)))
+        with (upload as state, _reparametrize_module(module, state, strict=not blocks, stack_weights=True),
               stream_blocks(blocks, self._stage_device)):
             yield
             for name, host in buffers.items():

@@ -1,11 +1,13 @@
 """python tests/compact_check.py : int8 weight storage and layers that run in pieces (CPU, no weights)."""
+import copy
 from unittest import mock
 
 import torch
+from torch.nn.utils.stateless import _reparametrize_module
 
 from kandinsky3d.nn.layers.common import Linear
 from kandinsky3d.utils import torch_utils
-from kandinsky3d.utils.compact import compact_linears
+from kandinsky3d.utils.compact import compact_linears, compact_size, compact_upload
 
 
 def test_compact_linears():
@@ -26,6 +28,22 @@ def test_compact_linears():
         weight = layer.weight
         compact_linears(model)                      # a second call changes nothing
         assert layer.weight is weight
+
+
+def test_compact_upload():
+    """int8 only while the model is on the card: the same results as compact_linears, and nothing left behind."""
+    torch.manual_seed(0)
+    model = torch.nn.Sequential(Linear(300, 400, bias=True), torch.nn.Linear(400, 300), torch.nn.Linear(300, 8))
+    x, full = torch.randn(50, 300), {name: value.detach().clone() for name, value in model.named_parameters()}
+    want, size = compact_linears(copy.deepcopy(model))(x), compact_size(model)
+    before = model(x)
+    with compact_upload(model, dict(model.named_parameters()), "cpu") as state, _reparametrize_module(model, state, strict=True):
+        assert sum(t.nbytes for t in model.parameters()) == size and model[2].weight.dtype == torch.float32
+        assert torch.equal(model(x), want)
+        whole = model[0](x)
+        assert torch.allclose(torch.cat([model[0](x, 0, 130), model[0](x, 130)], -1), whole, atol=1e-5)
+    assert torch.equal(model(x), before) and all(torch.equal(value, full[name]) for name, value in model.named_parameters())
+    assert not hasattr(model[0], "weight_scale")
 
 
 def test_bfloat16_through_float16():
@@ -71,5 +89,6 @@ def test_by_rows():
 if __name__ == "__main__":
     test_compact_linears()
     test_by_rows()
+    test_compact_upload()
     test_bfloat16_through_float16()
     print("ALL OK")

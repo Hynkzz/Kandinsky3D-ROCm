@@ -65,9 +65,10 @@ class Linear(torch.nn.Module):
             torch.nn.init.uniform_(self.weight, -scale, scale)
         self.bias = torch.nn.Parameter(torch.zeros(out_features, dtype=torch.float32)) if bias else None
 
-    def forward(self, x):
-        w = self.weight.to(x.dtype)
-        b = self.bias.to(x.dtype) if self.bias is not None else None
+    def forward(self, x, start=0, stop=None):
+        """The outputs ``start`` to ``stop``, all by default."""
+        w = self.weight[start:stop].to(x.dtype)
+        b = self.bias[start:stop].to(x.dtype) if self.bias is not None else None
         return torch.nn.functional.linear(x, w, b)
 
 

@@ -33,6 +33,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Steps of the detail stage, which takes most of the time (default: 30). Fewer are faster and less exact.",
     )
     parser.add_argument(
+        "--weights",
+        choices=("auto", "full", "int8"),
+        default="auto",
+        help="Weights of the shape models; auto takes int8 if the full model does not fit on the card.",
+    )
+    parser.add_argument(
         "--remove-background",
         action="store_true",
         help="Run the pinned RMBG model on RGB input before geometry generation.",
@@ -56,6 +62,7 @@ def main(argv: list[str] | None = None) -> None:
     pipe = Kandinsky3DGeometryPipeline.from_pretrained(
         args.model, torch_dtype=torch.float16, **options
     )
+    pipe.transformer_weights = args.weights
     if args.max_faces is not None:
         pipe.postprocess["n_faces"] = args.max_faces
     with Image.open(args.image) as source:

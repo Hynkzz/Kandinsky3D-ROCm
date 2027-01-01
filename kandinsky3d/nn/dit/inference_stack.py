@@ -12,6 +12,8 @@ from kandinsky3d.nn.layers.embeddings import get_time_encoding
 from kandinsky3d.ops.rope import cached_rope, fused_ops, rope_phases
 from kandinsky3d.runtime.flash_attn_backend import flash_backend, sdpa_context
 
+from kandinsky3d.utils.torch_utils import by_rows, cuda_workspace
+
 from ..layers.common import Linear, layer_norm, rms_norm, swiglu
 
 _dit_flash_pref = flash_backend("DIT")
@@ -232,15 +234,24 @@ class MPTransformerBlock(ModelMixin, ConfigMixin):
         oh = mp_mod(obj, osc, osh)
         ih = _cond_mod_layout(cond, im[1], im[0], layout)
         D, E, F, Fi = self.hidden_dim, self.img_dim, self.ffn_dim, self.img_ffn_dim
-        op, ip = self.obj_in(oh), self.cond_in(ih)
+        # Without room for all projections at once, the feed-forward part (two thirds of them) runs in pieces.
+        crowded = (oh.is_cuda and not torch.is_grad_enabled()
+                   and cuda_workspace(oh.device) < 2 * oh.nbytes * self.obj_in.out_features // D)
+        ip = self.cond_in(ih)
+        if crowded:
+            attend = self.obj_in.out_features - 2 * F
+            hidden = by_rows(lambda h: swiglu(*self.obj_in(h, attend).chunk(2, -1)), oh, 20)
+            op = self.obj_in(oh, 0, attend)
+        else:
+            op = self.obj_in(oh)
         del oh, ih
         # One flat split per input projection, directly into final consumers.
         if self.shared:
-            oq, ok, ov, oqc, of_gate, of_value = op.split((D, D, D, D, F, F), -1)
+            oq, ok, ov, oqc, *ffn = op.split((D, D, D, D) + (() if crowded else (F, F)), -1)
             ikc, ivc = ip.split((D, D), -1)
         else:
-            oq, ok, ov, oqc, okc, ovc, of_gate, of_value = op.split(
-                (D, D, D, D, E, E, F, F), -1)
+            oq, ok, ov, oqc, okc, ovc, *ffn = op.split(
+                (D, D, D, D, E, E) + (() if crowded else (F, F)), -1)
             iq, ik, iv, iqc, ikc, ivc, if_gate, if_value = ip.split(
                 (E, E, E, E, D, D, Fi, Fi), -1)
 
@@ -256,8 +267,9 @@ class MPTransformerBlock(ModelMixin, ConfigMixin):
                                   oqc, ikc, ivc, layout)
         del oq, ok, ov, oqc, ikc, ivc, op
         odelta = self.out(torch.cat((os.reshape_as(obj), oc.reshape_as(obj),
-                                    swiglu(of_gate, of_value)), dim=-1))
-        del os, oc, of_gate, of_value
+                                    hidden if crowded else swiglu(*ffn)), dim=-1))
+        del os, oc, ffn
+        hidden = None
         new_obj = mp_residual(obj, odelta, og)
         if self.shared:
             return new_obj, cond
