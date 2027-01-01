@@ -157,8 +157,7 @@ def simplify(verts, faces, n_faces=200000, max_iters=10000, *, deadline=None, mu
     check_mesh_deadline(deadline, "mesh simplification")
     if len(faces) > n_faces:
         warnings.warn(
-            f"Mesh simplification stopped at {len(faces):,} faces, above the target of {n_faces:,}. "
-            "The remaining edges cannot be collapsed safely.",
+            f"Mesh simplification stopped at {len(faces):,} faces, above the target of {n_faces:,}.",
             RuntimeWarning,
             stacklevel=2,
         )
