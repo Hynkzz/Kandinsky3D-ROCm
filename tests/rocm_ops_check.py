@@ -162,6 +162,10 @@ run("fmc", fmc, solid(0.7, 0.01))
 big = trimesh.creation.icosphere(subdivisions=7, radius=0.7)
 for wave in (True, False):
     run(f"simplify_{'multi' if wave else 'single'}", lambda: list(libmesh.simplify(gpu(big.vertices, torch.float32), gpu(big.faces, torch.int32), 5000, 10000, -1.0, wave, 0))[:2], solid(0.7, 0.01))
+# A rough surface: the strict normal limit alone stops far above the target here
+rough = big.vertices * (1 + 0.004 * np.random.default_rng(0).normal(size=(len(big.vertices), 1)))
+run("simplify_rough", lambda: list(libmesh.simplify(gpu(rough, torch.float32), gpu(big.faces, torch.int32), 5000, 512, -1.0, True, 0))[:2],
+    lambda v, t, *_: f"{'BAD ' if len(t) > 5000 else ''}target 5000, {solid(0.7, 0.03)(v, t)}".replace("target 5000, BAD", "BAD target 5000,"))
 
 # --- libsparse
 pc, qs = rng.random((50000, 3)).astype(np.float32), rng.random((20000, 3)).astype(np.float32)
