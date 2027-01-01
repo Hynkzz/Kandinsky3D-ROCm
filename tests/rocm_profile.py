@@ -1,7 +1,7 @@
 """python tests/rocm_profile.py LATENTS.pt [--dino DIR] [--model DIR] : where the time goes while a shape is made (ten to twenty minutes).
 
 Needs the shape model. LATENTS.pt holds the saved latents of one chair, so only the parts of interest run: the rough
-decoder twice (the first time includes compiling), one step of the detail model and the detail decoder.
+decoder twice (the first time includes compiling), one step of the detail model, the detail decoder and the clean-up.
 Prints functions, times and the card, and nothing about the person or the files on the computer.
 """
 import argparse
@@ -18,6 +18,7 @@ import torch  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from kandinsky3d import Kandinsky3DGeometryPipeline  # noqa: E402
+from kandinsky3d.mesh_processor import finalize_detail_mesh  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,7 +80,8 @@ def main():
     del vertices, faces
     print(f"\ndetail model: {'int8' if pipe._stage_plan(pipe.transformer)[1] else 'full'} weights")
     profiled("one step of the detail model, two passes", lambda: pipe.sample_detail(conditions[0], saved["anchors"], num_inference_steps=1))
-    profiled("detail decoder", lambda: pipe._decode_detail_vae(saved["detail"], saved["anchors"]), 30)
+    vertices, faces = profiled("detail decoder", lambda: pipe._decode_detail_vae(saved["detail"], saved["anchors"]), 30)
+    profiled("clean-up of the surface", lambda: finalize_detail_mesh(vertices, faces, postprocess=pipe.postprocess))
 
 
 if __name__ == "__main__":
