@@ -45,6 +45,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Model placement strategy. Sequential uses less VRAM but runs slower.")
     parser.add_argument("--seed", type=int, default=None,
                         help="Repeatable result. Without it every run uses new random noise.")
+    parser.add_argument("--material-guidance", type=float, default=None,
+                        help="Guidance for metal and roughness (default: 1.5). Try 3 if other materials come out as metal.")
     return parser
 
 
@@ -176,7 +178,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.seed is not None:
         torch.manual_seed(args.seed)  # the image encoder draws from the global generator
         generator = torch.Generator("cpu").manual_seed(args.seed)
-    textured = pipe(image, mesh, back_image=back_image, generator=generator)
+    textured = pipe(image, mesh, back_image=back_image, material_guidance_scale=args.material_guidance,
+                    generator=generator)
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / "textured_mesh.glb"
     textured.mesh.export(str(output_path), file_type="glb")

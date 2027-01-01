@@ -77,6 +77,20 @@ as an example, not as a benchmark.
 
 The chair is [Barber Shop Chair 01](https://polyhaven.com/a/BarberShopChair_01) from Poly Haven (CC0).
 
+## Leather or wood that comes out as metal
+
+`--material-guidance 3` (default 1.5) makes the model follow the picture more closely for metal and roughness. Mean error against the original
+maps, out of 255:
+
+| | Barber chair, 4 runs | [School chair](https://polyhaven.com/a/SchoolChair_01), 2 runs |
+|---|---|---|
+| Metal | 105 → 87 | 5.2 → 4.7 |
+| Roughness | 52 → 61 | 51 → 45 |
+| Base colour | 34 → 35 | 25 → 25 |
+
+Metal got better in all six runs, the base colour slightly worse in five of them, so the default is unchanged. A back picture helps more: on the barber chair the
+metal error fell from 123 (five seeds) to 62 (five seeds).
+
 ## System use
 
 Measured on an RX 9070 XT (16 GB, 304 W limit), Ryzen 5 7500F, 16 GB of system memory and

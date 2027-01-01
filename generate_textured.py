@@ -33,6 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--blender", type=Path, help="Optional Blender executable; otherwise BLENDER_PATH or PATH.")
     parser.add_argument("--offload", choices=("model", "sequential", "none"), default="model",
                         help="Model placement while texturing.")
+    parser.add_argument("--material-guidance", type=float,
+                        help="Guidance for metal and roughness (default: 1.5). Try 3 if other materials come out as metal.")
     return parser
 
 
@@ -78,6 +80,8 @@ def main(argv: list[str] | None = None) -> None:
         "--seed", args.seed, *options)
 
     options = ["--back-image", args.back_image] if args.back_image else []
+    if args.material_guidance is not None:
+        options += ["--material-guidance", args.material_guidance]
     if args.remove_background:
         options.append("--remove-background")
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
