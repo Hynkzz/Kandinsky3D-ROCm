@@ -1,7 +1,29 @@
-> **AMD GPUs:** this fork adds ROCm support for Linux. Install steps, measured results and limits are in [README_ROCM.md](README_ROCM.md).
-> Everything below is the original README.
+# Kandinsky3D for AMD GPUs (ROCm)
 
-[![Kandinsky3D](./assets/Kandinsky-3D-GitHub-README.webp)](./assets/Kandinsky-3D-GitHub-README.webp)
+A community port of [ai-forever/Kandinsky3D](https://github.com/ai-forever/Kandinsky3D) that makes meshes and textures from one image on an AMD GPU under Linux.
+The model and the weights are unchanged. It is not affiliated with the original authors.
+
+| RX 9070 XT, 16 GB | Time | Peak GPU memory |
+|---|---|---|
+| Geometry, 600,000 faces | about 8 minutes | 14.2 to 15.8 GB |
+| Textures, 80,000 to 150,000 faces | about 2 minutes | 14.4 GB |
+
+```sh
+git clone https://github.com/Hynkzz/Kandinsky3D-ROCm && cd Kandinsky3D-ROCm
+./install_rocm.sh
+source .venv/bin/activate; source env_rocm.sh
+python generate.py input.png output.glb
+```
+
+* The input image must be an RGBA cut-out. The DINOv3 weights need a licence click on Hugging Face first.
+* Only RDNA cards can work, and only the RX 9070 XT has been tested. Vega and Instinct (`gfx9`) are not supported.
+* Windows, the ComfyUI nodes and `--remove-background` have not been tested on AMD.
+
+**[README_ROCM.md](README_ROCM.md)** has the texture steps, all measurements, the comparison with an NVIDIA A100, the list of changes and the limits.
+
+---
+
+**Everything below is the original README. Its install steps and H100 measurements are for NVIDIA GPUs.**
 
 # Kandinsky3D 
 
