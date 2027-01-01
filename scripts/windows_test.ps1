@@ -29,7 +29,7 @@
             "`n== $($test[0])" | Add-Content -Encoding utf8 $Report
             $name, $rest = $test
             & $python -W ignore "tests\$name" @rest 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable lines | Out-Host
-            $lines | Select-Object -Last 60 | ForEach-Object { $_.Replace($env:USERNAME, 'USER').Replace($env:COMPUTERNAME, 'COMPUTER') } | Add-Content -Encoding utf8 $Report
+            $lines | Where-Object { $_ -notmatch 'MIOpen: Warning|RemoteException' } | Select-Object -Last 60 | ForEach-Object { $_.Replace($env:USERNAME, 'USER').Replace($env:COMPUTERNAME, 'COMPUTER') } | Add-Content -Encoding utf8 $Report
         }
     } catch { "STOPPED: $_" | Tee-Object -Variable stop | Add-Content -Encoding utf8 $Report; Write-Host $stop }
     Write-Host "`nFinished. Report: $Report"

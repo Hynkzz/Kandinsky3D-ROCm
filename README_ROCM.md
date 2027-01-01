@@ -48,7 +48,7 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 | Card | State |
 |---|---|
 | RX 9070 XT (`gfx1201`), 16 GB | Used for everything in this file |
-| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | Kernels compiled, and correct in AMD's emulator [rocJITsu](https://github.com/ROCm/rocm-systems/tree/develop/emulation/rocjitsu). Not yet run on a real card |
+| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | RX 6650 XT, Windows 11: attention and Triton checks pass, 26 of 27 kernel checks pass. The last, `voxel_fps`, was a fault of the test, which is corrected but not yet repeated on the card. No model has been generated yet |
 | Other RDNA 1 to 4 cards | The installer knows them. Not tested |
 
 **RX 5000 and 6000.** PyTorch has no fast attention for these cards, so this repository brings its own kernel (`ops/curope/attention_dot2.cuh`),
@@ -56,7 +56,7 @@ adapted from [flash-attention-rdna2](https://github.com/2kiss/flash-attention-rd
 and the installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of your card and estimates the time for the slowest stage.
 
 **8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. Cards with enough memory
-take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), because no 8 GB AMD card has been tried yet:
+take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), because no model has been generated on an 8 GB AMD card yet:
 
 * Geometry, shortened to 6 and 4 steps instead of 50 and 30: finished, peak 7.0 GB. One step of the detail stage took 46 s, so the full 30 steps would need over 20 minutes.
 * Textures, default 20 steps: 4 minutes 15 seconds.

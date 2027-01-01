@@ -35,6 +35,7 @@ import libmesh, librepair_ops, librope, libsparse  # noqa: E402,E401
 import trimesh  # noqa: E402
 from scipy.ndimage import binary_dilation, label  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
+from kandinsky3d.runtime.mesh_utils import fps_large  # noqa: E402
 
 D = torch.device("cuda")
 SMALL = "--small" in sys.argv
@@ -123,7 +124,19 @@ def greedy(n):
 
 
 picks = size(1024, 64)
-run("voxel_fps", lambda: [libmesh.voxel_fps(gpu(vox), picks, 128)], close(greedy(picks), 0))
+general = []
+
+
+def farthest_points():
+    """As in mesh_processor.py: AMD's Windows driver has no cooperative launch, the kernel then returns nothing and PyTorch does the work."""
+    found = libmesh.voxel_fps(gpu(vox), picks, 128)
+    if not found.numel():
+        general.append(1)
+        found = fps_large((gpu(vox).float() + 0.5) / 128 * 2 - 1, n_fps=picks)
+    return [found]
+
+
+run("voxel_fps", farthest_points, lambda x: close(greedy(picks), 0)(x) + (", general PyTorch path" if general else ""))
 pts = rng.random((size(200000, 4000), 3)).astype(np.float32)
 grid = np.zeros((64,) * 3, bool)
 grid[tuple(np.floor(pts * 64).astype(int).T)] = True
