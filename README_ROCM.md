@@ -1,7 +1,7 @@
 # Kandinsky3D on AMD GPUs (ROCm)
 
 This is [ai-forever/Kandinsky3D](https://github.com/ai-forever/Kandinsky3D) with the changes needed to
-generate geometry and textures on an AMD GPU under Linux. The model and the weights are unchanged, and the
+generate geometry and textures on an AMD GPU under Linux, and a first version for Windows. The model and the weights are unchanged, and the
 kernels give the same results as before on NVIDIA.
 It is a community port and is not affiliated with the original authors.
 
@@ -42,6 +42,22 @@ invented and the lever on the side is missing. The back picture is only used for
 
 The image must be an RGBA cut-out, as upstream. The DINOv3 encoder (`facebook/dinov3-vith16plus-pretrain-lvd1689m`)
 is gated on Hugging Face: accept its license there first, or pass a local copy with `--dino DIRECTORY`.
+
+## Cards
+
+| Card | State |
+|---|---|
+| RX 9070 XT (`gfx1201`), 16 GB | Used for everything in this file |
+| RX 6600, 6600 XT, 6650 XT (`gfx1032`), 8 GB | Kernels compiled, and correct in AMD's emulator [rocJITsu](https://github.com/ROCm/rocm-systems/tree/develop/emulation/rocjitsu). Not yet run on a real card |
+| Other RDNA 1 to 4 cards | The installer knows them. Not tested |
+
+**RX 5000 and 6000.** PyTorch has no fast attention for these cards, so this repository brings its own kernel (`ops/curope/attention_dot2.cuh`),
+adapted from [flash-attention-rdna2](https://github.com/2kiss/flash-attention-rdna2). AMD's Triton 3.9 cannot compile for them either,
+and the installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of your card and estimates the time for the slowest stage.
+
+**8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. A shortened geometry run
+(6 and 4 steps instead of 50 and 30) finished on an 8 GB NVIDIA RTX 4060 with a peak of 7.0 GB. Cards with enough memory take the same path as before.
+`generate.py --steps 15` halves the time of the slowest stage, at some loss of detail that has not been measured.
 
 ## Status
 
@@ -190,12 +206,15 @@ Comparing the RTX 4060 with the RX 9070 XT: all mesh, voxel, nearest-neighbour a
 ray kernels give identical output on both cards. RMS norm, layer norm and SwiGLU differ in the last bit of about 0.01 % of values.
 The point attention of the field decoder differs by at most 0.000013.
 
+`tests/rocm_attention_check.py` compares the attention kernel for RDNA 1 and 2 with an exact result, `tests/image_decoder_check.py`
+the texture decoder in strips with the usual way, and `tests/compact_check.py` the int8 weights. `--small` shortens the first two checks for emulated cards.
+
 ## Limits
 
 * Only GPUs with 32-lane waves (RDNA). Vega and Instinct (`gfx9`) use 64 lanes; the installer and the kernel build stop there.
 * Tested on one card, an RX 9070 XT (`gfx1201`), on Ubuntu 26.04. Reports from other cards are welcome.
-* Windows, the ComfyUI nodes and `--remove-background` have not been tested.
-* Cards with less than 16 GB have not been tested. The geometry stage nearly fills 16 GB.
+* The ComfyUI nodes and `--remove-background` have not been tested.
+* Textures need Blender 4.1. Blender 4.5 renders no surface normals here, and the run stops with a message.
 
 ## License
 

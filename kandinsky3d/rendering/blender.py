@@ -108,6 +108,11 @@ def render_six_view(mesh: trimesh.Trimesh, output_dir: str | Path, *,
                 normal = _read_exr_channels(
                     normal_exr, ("R", "G", "B"), Imath.PixelType.HALF
                 )
+                if position.any() and not normal.any():
+                    raise RuntimeError(
+                        "Blender rendered no surface normals, and the texture would come out black. "
+                        "Blender 4.5 is known to do this; use Blender 4.1.1 (--blender or BLENDER_PATH)."
+                    )
                 # Normalize at the stored half precision, then widen for torch
                 # processing so the EXR quantization is preserved.
                 normal = normal.astype(np.float16)
