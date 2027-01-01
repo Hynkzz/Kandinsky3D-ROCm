@@ -20,7 +20,18 @@ jobs:
         shell: powershell
         run: |
           Set-Location C:\k3d
-          & .venv\Scripts\python.exe -c "import torch, libmesh, libsparse, librope, librepair_ops, flex_gemm, triton, xatlas, kandinsky3d; print('imports work', torch.__version__, triton.__version__, librope.attention_dot2)"
+          # flex_gemm asks for the card while it is imported, so only its compiled part is loaded here
+          @'
+          import importlib.util, pathlib
+          import torch, libmesh, libsparse, librope, librepair_ops, triton, xatlas, OpenEXR, igl, cv2, kandinsky3d
+          from kandinsky3d.pipelines.kandinsky3d_texture import Kandinsky3DTexturePipeline
+          site = pathlib.Path(torch.__file__).parents[1]
+          name = 'flex_gemm.kernels.cuda'
+          spec = importlib.util.spec_from_file_location(name, next(site.glob('flex_gemm/kernels/cuda*.pyd')))
+          spec.loader.exec_module(importlib.util.module_from_spec(spec))
+          print('imports work', torch.__version__, triton.__version__, librope.attention_dot2.__doc__)
+          '@ | Set-Content -Encoding ascii C:\try.py
+          & .venv\Scripts\python.exe C:\try.py
           if ($LASTEXITCODE) { exit 1 }
           & .venv\Scripts\python.exe generate.py --help
           if ($LASTEXITCODE) { exit 1 }
