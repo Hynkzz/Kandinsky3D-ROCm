@@ -19,6 +19,7 @@ from diffusers.utils.torch_utils import randn_tensor
 import trimesh
 
 from ...models.transformers.cogview_texture import Kandinsky3DTextureTransformer
+from ...reference_view import back_weights, find_views
 from ...rendering.blender import render_six_view, resolve_blender
 from ...texture_projection import run_def
 from ...utils.torch_utils import limit_conv_workspace
@@ -330,6 +331,17 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
         # Blender face-normal AOVs are converted from [-1, 1] to [0, 1].
         return image * 2 - 1 if image.min() >= 0 else image
 
+    def _reference_conditioning(self, rgb, mask, dtype):
+        # Condition on one source-image cell and its alpha mask.
+        source, alpha = rgb[None] * mask[None], mask[None]
+        source = F.interpolate(source, size=(self.config.canvas_height // 3, self.config.canvas_width // 2),
+                               mode="bilinear", align_corners=False) * 2 - 1
+        alpha = F.interpolate(alpha, size=source.shape[-2:], mode="bilinear", align_corners=False)
+        source_latent = self._encode(source)
+        mask_latent = self._encode(alpha.expand(-1, 3, -1, -1))
+        zeros = torch.zeros_like(source_latent)
+        return torch.cat([source_latent, zeros, zeros, mask_latent], dim=1).to(dtype=dtype)
+
     @torch.no_grad()
     def generate_texture_maps(self, image: Union[Image.Image, torch.Tensor, np.ndarray],
                  position_maps: MapInput, normal_maps: MapInput, *,
@@ -337,6 +349,8 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
                  guidance_scale: Optional[float] = None,
                  material_guidance_scale: Optional[float] = None,
                  generator: Optional[torch.Generator] = None,
+                 back_image: Union[Image.Image, torch.Tensor, np.ndarray, None] = None,
+                 back_weight: Optional[Sequence[np.ndarray]] = None,
                  output_type: str = "pt", return_dict: bool = True):
         device = self._execution_device
         dtype = self.transformer.dtype
@@ -359,15 +373,7 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
         # CogView4 was trained on [-1, 1] RGB conditioning canvases.
         # Position values are raw normalized Blender world coordinates; the
         # training VAE received them directly. Normal AOVs are RGB in [0, 1].
-        # Condition on one source-image cell and its alpha mask.
-        source, alpha = source_rgb[None] * source_mask[None], source_mask[None]
-        source = F.interpolate(source, size=(self.config.canvas_height // 3, self.config.canvas_width // 2),
-                               mode="bilinear", align_corners=False) * 2 - 1
-        alpha = F.interpolate(alpha, size=source.shape[-2:], mode="bilinear", align_corners=False)
-        source_latent = self._encode(source)
-        mask_latent = self._encode(alpha.expand(-1, 3, -1, -1))
-        zeros = torch.zeros_like(source_latent)
-        img_cond = torch.cat([source_latent, zeros, zeros, mask_latent], dim=1).to(dtype=dtype)
+        img_cond = self._reference_conditioning(source_rgb, source_mask, dtype)
         normal_signed = self._normal_vae_range(normal_canvas)
         control = torch.cat([self._encode(pos_canvas), self._encode(normal_signed)], dim=1)
         control = control.to(dtype=dtype)
@@ -394,6 +400,17 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
                     f"PBR start VAE has {material_latent.shape[1]} channels; expected {channel_count}"
                 )
             latents[:, channel_count:] = material_latent
+        if back_image is not None:
+            # The model finds out by itself which side an image shows. Ask it once per image in every
+            # step and share the surface between the two answers.
+            back_rgb, back_alpha = self._rgba(back_image, device=device)
+            back_cond = self._reference_conditioning(
+                back_rgb, (back_alpha > (128.0 / 255.0)).to(back_rgb.dtype), dtype)
+            sheet = [torch.as_tensor(item, device=device) for item in back_weight]
+            sheet = torch.cat([torch.cat(sheet[i:i + 2], dim=-1) for i in range(0, 6, 2)], dim=-2)[None]
+            sheet = F.interpolate(sheet, size=(latent_h, latent_w), mode="area")
+            # Average over the surface only, so that the black background does not pull the edges to the front.
+            back_share = (sheet[:, :1] / sheet[:, 1:].clamp_min(1e-6)).clamp(0, 1)
         steps = self.config.num_inference_steps if num_inference_steps is None else num_inference_steps
         image_seq_len = latent_h * latent_w // (self.transformer.config.patch_size ** 2)
         mu = calculate_shift(image_seq_len, self.scheduler.config.base_image_seq_len,
@@ -424,6 +441,10 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
                 prompt_embeds = torch.zeros(batch, 16, 4096, device=device)
                 cond = self.transformer(model_input, prompt_embeds, img_cond, t_batch,
                                         original_size, original_size, crop, return_dict=False)[0]
+                if back_image is not None:
+                    back = self.transformer(model_input, prompt_embeds, back_cond, t_batch,
+                                            original_size, original_size, crop, return_dict=False)[0]
+                    cond = torch.lerp(cond.float(), back.float(), back_share).to(cond.dtype)
                 if scale > 1 or mat_scale > 1:
                     uncond = self.transformer(model_input, prompt_embeds, torch.zeros_like(img_cond),
                                               t_batch, original_size, original_size, crop,
@@ -462,6 +483,7 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
     @torch.no_grad()
     def __call__(self, image: Union[Image.Image, torch.Tensor, np.ndarray],
                  mesh: trimesh.Trimesh, *,
+                 back_image: Union[Image.Image, torch.Tensor, np.ndarray, None] = None,
                  generator: Optional[torch.Generator] = None,
                  num_inference_steps: Optional[int] = None,
                  guidance_scale: Optional[float] = None,
@@ -471,7 +493,10 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
                  blender_path: Optional[str] = None,
                  render_timeout_seconds: float = 600.0,
                  xatlas_timeout_seconds: float = 300.0) -> Kandinsky3DTexturePipelineOutput:
-        """Generate view textures from ``image`` and bake them onto ``mesh``."""
+        """Generate view textures from ``image`` and bake them onto ``mesh``.
+
+        ``back_image`` is an optional second picture of the same object, taken from behind.
+        """
         self._validate_transformer_dtype(self.transformer.dtype)
         if not isinstance(mesh, trimesh.Trimesh):
             raise TypeError(f"mesh must be trimesh.Trimesh, got {type(mesh).__name__}")
@@ -480,6 +505,10 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
             remove_background=remove_background,
             background_remover=background_remover,
         )
+        if back_image is not None:
+            back_image = self._prepare_source_image(
+                back_image, remove_background=remove_background, background_remover=background_remover,
+            )
 
         blender = resolve_blender(blender_path or self.config.blender_path)
         with tempfile.TemporaryDirectory(prefix="kandinsky3d-texture-") as temporary:
@@ -491,15 +520,28 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
                 prepared_mesh, temporary, blender_path=blender,
                 resolution=self.config.render_resolution, timeout_seconds=render_timeout_seconds,
             )
+            back_weight = None
+            if back_image is not None:
+                views = find_views(prepared_mesh, source_image, back_image, self._execution_device)
+                for name, (direction, overlap) in zip(("Front", "Back"), views):
+                    angle = round(float(np.degrees(np.arctan2(direction[1], direction[0])))) % 360
+                    print(f"{name} image: seen from {angle} degrees, outline overlap {overlap:.0%}")
+                back_weight = back_weights(rendered, views[0][0], views[1][0])
             if self.config.align_image_to_mesh:
                 source_image = self._align_image_to_depth(
                     source_image, [item["depth"] for item in rendered], size=self.config.canvas_height // 3,
                 )
+                if back_image is not None:
+                    back_image = self._align_image_to_depth(
+                        back_image, [item["depth"] for item in rendered], size=self.config.canvas_height // 3,
+                    )
             diffusion = self.generate_texture_maps(
                 source_image, position_maps=position_maps, normal_maps=normal_maps,
                 generator=generator, num_inference_steps=num_inference_steps,
                 guidance_scale=guidance_scale,
                 material_guidance_scale=material_guidance_scale,
+                back_image=back_image,
+                back_weight=back_weight,
                 output_type="pt", return_dict=True,
             )
             albedo_views = self._split_contact_sheet(diffusion.albedo[0])

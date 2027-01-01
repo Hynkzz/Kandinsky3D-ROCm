@@ -38,7 +38,30 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 | Geometry, image to mesh | Working | about 8 minutes |
 | Textures: base colour, metallic, roughness | Working | about 2 minutes |
 | Repeatable results with `--seed` | Working, byte for byte | |
+| Second picture from behind, `--back-image` | Working | about 40 s more |
 | ComfyUI nodes, `--remove-background`, Windows | Not tested | |
+
+## A second picture from behind
+
+Upstream paints from one picture, so the model has to invent the back. This fork accepts a picture of the back as well:
+
+```sh
+python generate_texture.py front.png output.glb textured/ --model weights/tex-bf16 --back-image back.png
+```
+
+![A barber chair painted from one and from two pictures](assets/back-image.jpg)
+
+Mean difference from the original base colour, seen from three directions behind the chair: 66 of 255 with one picture, 22 with two.
+From the front it is 22 and 20. This is one object with one seed, so take it as an example, not as a benchmark.
+
+* The pictures do not have to be exactly opposite. The camera directions are found by comparing outlines and are printed.
+* In every step the model is asked once per picture. Each part of the surface follows the picture that faces it, with a soft change in between.
+* If both pictures show the same side, the run stops with an error. If the outlines do not clearly tell
+  front from back, as with a simple symmetric chair, you get a warning instead. Then look at the result.
+* Small print, such as the text on a label, stays unreadable, and the colour can shift a little: the black leather above came out dark blue.
+* Without `--back-image` the output is byte for byte the same as before.
+
+The chair is [Barber Shop Chair 01](https://polyhaven.com/a/BarberShopChair_01) from Poly Haven (CC0).
 
 ## System use
 
@@ -130,7 +153,7 @@ to the card: 19 instead of 39 GB/s). The run times above include it. The same ma
 `tests/rocm_ops_check.py` runs the native kernels three times each and compares them with CPU references.
 `tests/rocm_triton_check.py` does the same for the Triton kernels, attention and the sparse convolution. `tests/rocm_upload_check.py` and
 `tests/rocm_offload_check.py` cover the staged copy, `tests/rocm_large_check.py` looks for wrong results in very large
-matrix products and sorts. None of them needs weights.
+matrix products and sorts. `tests/back_image_check.py` covers the camera search of `--back-image`. None of them needs weights.
 
 On an NVIDIA RTX 4060 the native kernels give output identical to the original code in all 38 saved results, and the Triton check passes.
 The generation pipeline itself was not run on that card.

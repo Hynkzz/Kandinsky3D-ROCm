@@ -29,6 +29,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, help="RGBA reference image, or RGB with --remove-background.")
     parser.add_argument("mesh", type=Path, help="Input mesh (GLB/GLTF/OBJ/PLY...).")
+    parser.add_argument("--back-image", type=Path, default=None,
+                        help="Optional second picture of the same object, taken from behind.")
     parser.add_argument("output", type=Path, help="Directory where textured_mesh.glb will be saved.")
     parser.add_argument(
         "--model",
@@ -125,7 +127,10 @@ def main(argv: list[str] | None = None) -> None:
     output_dir = args.output.expanduser().resolve()
     blender_path = args.blender.expanduser().resolve() if args.blender else None
 
-    for label, path in (("Image", image_path), ("Mesh", mesh_path)):
+    inputs = [("Image", image_path), ("Mesh", mesh_path)]
+    if args.back_image:
+        inputs.append(("Back image", args.back_image.expanduser().resolve()))
+    for label, path in inputs:
         if not path.is_file():
             raise FileNotFoundError(f"{label} not found: {path}")
     if not torch.cuda.is_available():
@@ -137,13 +142,21 @@ def main(argv: list[str] | None = None) -> None:
 
     with Image.open(image_path) as source:
         image = source.copy()
+    back_image = None
+    if args.back_image:
+        with Image.open(args.back_image.expanduser()) as source:
+            back_image = source.copy()
     background_remover = None
-    if args.remove_background and image.mode != "RGBA":
+    if args.remove_background and any(i is not None and i.mode != "RGBA" for i in (image, back_image)):
         remover_device = "cuda" if torch.cuda.is_available() else "cpu"
         background_remover = _load_background_remover(remover_device)
     image = prepare_conditioning_image(
         image, remove_background=args.remove_background, background_remover=background_remover,
     )
+    if back_image is not None:
+        back_image = prepare_conditioning_image(
+            back_image, remove_background=args.remove_background, background_remover=background_remover,
+        )
     if background_remover is not None:
         background_remover.model.to("cpu")
         del background_remover
@@ -163,7 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.seed is not None:
         torch.manual_seed(args.seed)  # the image encoder draws from the global generator
         generator = torch.Generator("cpu").manual_seed(args.seed)
-    textured = pipe(image, mesh, generator=generator)
+    textured = pipe(image, mesh, back_image=back_image, generator=generator)
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / "textured_mesh.glb"
     textured.mesh.export(str(output_path), file_type="glb")
