@@ -1,3 +1,4 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 // Inner 32-neighbour search for the 2048-grid decoder. Cell centers and queries
 // have exact integer coordinates in units of 1/2048. Traverse the original
 // BVH and heap in reference order, including equal-distance candidates.
@@ -90,7 +91,7 @@ __global__ void knn(int m, int n, const float3* queries, const int* original_ids
     int lane = threadIdx.x % W, g = threadIdx.x / W, i = blockIdx.x * groups + g;
     if (i >= m)
         return;
-    const unsigned mask = (~0u >> (32 - W)) << (threadIdx.x % 32 / W * W);
+    const unsigned long long mask = (~0u >> (32 - W)) << (threadIdx.x % 32 / W * W);
     float3 q = queries[i];
     int x = __float2int_rn(q.x * 2048), y = __float2int_rn(q.y * 2048), z = __float2int_rn(q.z * 2048);
     if (*invalid || x != q.x * 2048 || y != q.y * 2048 || z != q.z * 2048 || (unsigned)x > 2048 ||

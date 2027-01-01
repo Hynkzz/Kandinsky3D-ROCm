@@ -1,3 +1,6 @@
+> **AMD GPUs:** this fork adds ROCm support for Linux. Install steps, measured results and limits are in [README_ROCM.md](README_ROCM.md).
+> Everything below is the original README.
+
 [![Kandinsky3D](./assets/Kandinsky-3D-GitHub-README.webp)](./assets/Kandinsky-3D-GitHub-README.webp)
 
 # Kandinsky3D 

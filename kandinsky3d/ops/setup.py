@@ -1,4 +1,5 @@
-"""Build the four inference modules against the active PyTorch and CUDA installation."""
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
+"""Build the four inference modules against the active PyTorch and its CUDA or ROCm toolkit."""
 
 import os
 import re
@@ -9,15 +10,19 @@ from setuptools import setup
 from torch.utils.cpp_extension import BuildExtension, CUDAExtension
 
 ROOT = Path(__file__).resolve().parent
-if "TORCH_CUDA_ARCH_LIST" not in os.environ and torch.cuda.is_available():
+ROCM = torch.version.hip is not None
+if not ROCM and "TORCH_CUDA_ARCH_LIST" not in os.environ and torch.cuda.is_available():
     major, minor = torch.cuda.get_device_capability()
     os.environ["TORCH_CUDA_ARCH_LIST"] = f"{major}.{minor}"
 arch = os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "9.0")
 # Keep wheels built for different Torch, CUDA or GPU versions distinct.
 torch_version = torch.__version__.split("+")[0].replace(".", "")
-cuda_version = torch.version.cuda.replace(".", "")
 abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
-sm = re.sub("[^a-z0-9]", "", arch.lower())
+if ROCM:
+    gfx = os.environ.get("PYTORCH_ROCM_ARCH") or torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+    gpu = "rocm" + "".join(torch.version.hip.split(".")[:2]) + f".abi{abi}." + re.sub("[^a-z0-9]", "", gfx.lower())
+else:
+    gpu = "cu" + torch.version.cuda.replace(".", "") + f".abi{abi}.sm" + re.sub("[^a-z0-9]", "", arch.lower())
 
 
 def extension(name, folder, files, *, includes=(), flags=None):
@@ -32,7 +37,7 @@ def extension(name, folder, files, *, includes=(), flags=None):
 setup(
     name="kandinsky3d-ops",
     license="Apache-2.0",
-    version=f"0.1.5+torch{torch_version}.cu{cuda_version}.abi{abi}.sm{sm}",
+    version=f"0.1.5+torch{torch_version}.{gpu}",
     install_requires=[f"torch=={torch.__version__}"],
     packages=[],
     ext_modules=[

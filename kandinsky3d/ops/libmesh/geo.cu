@@ -1,8 +1,9 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 
 
 #include <mesh.h>
 #include <bvh.h>
-#include <cutil_math.h>
+#include <vec_math.h>
 
 __global__ void build_oriented_edge_code_kernel(
     const int N_FACES,

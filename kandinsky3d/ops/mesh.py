@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 import os
 import math
 import time
@@ -21,7 +22,7 @@ def _init():
         except ImportError:
             _libmesh = custom_ops.load_ext(
                 "libmesh",
-                headers=["cutil_math.h", "bvh.h", "mesh.h"],
+                headers=["cutil_math.h", "vec_math.h", "bvh.h", "mesh.h"],
                 sources=[
                     "fmc.cu",
                     "simplify.cu",

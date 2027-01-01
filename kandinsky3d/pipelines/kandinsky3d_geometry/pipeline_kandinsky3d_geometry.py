@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 import time
 from contextlib import contextmanager
 from torch.nn.utils.stateless import _reparametrize_module
@@ -19,7 +20,7 @@ from ...dino_encoder import (
 from ...image_processor import Kandinsky3DImageCondition, Kandinsky3DImageProcessor, encode_dino_condition
 from ...mesh_processor import DetailAnchors, coarse_mesh_to_anchors, finalize_detail_mesh
 from ...models import AutoencoderHybrid, HybridFlowTransformerModel
-from ...utils.torch_utils import stage_timed
+from ...utils.torch_utils import stage_timed, upload_tensors
 from ...schedulers import copy_flow_scheduler
 from .pipeline_output import Kandinsky3DGeometryPipelineOutput
 
@@ -235,8 +236,7 @@ class Kandinsky3DGeometryPipeline(DiffusionPipeline):
             yield
             return
         buffers = dict(module.named_buffers())
-        state = {name: tensor.to(self._stage_device, non_blocking=True)
-                 for name, tensor in (*module.named_parameters(), *buffers.items())}
+        state = upload_tensors({**dict(module.named_parameters()), **buffers}, self._stage_device)
         with _reparametrize_module(module, state, strict=True, stack_weights=True):
             yield
             for name, host in buffers.items():

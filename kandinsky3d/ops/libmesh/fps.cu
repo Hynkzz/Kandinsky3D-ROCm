@@ -1,3 +1,4 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 // Greedy farthest-point sampling on an integer voxel lattice. A larger key
 // wins on distance, then on the smaller original index (torch.argmax).
 #include <cuda_runtime.h>
@@ -14,7 +15,7 @@ __device__ __forceinline__ Key pack_candidate(int distance, int index) {
 }
 __device__ __forceinline__ Key warp_max(Key k) {
     for (int offset = 16; offset; offset /= 2)
-        k = max(k, __shfl_down_sync(~0u, k, offset));
+        k = max(k, __shfl_down_sync(0xffffffffull, k, offset));
     return k;
 }
 __device__ __forceinline__ int squared_distance(int3 a, int3 b) {

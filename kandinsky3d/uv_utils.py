@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 """Production UV preparation with explicit validation and a safe fallback.
 
 The texturing evaluator needs one UV representation from Blender conditioning
@@ -77,7 +78,8 @@ def validate_uv_atlas(mesh: trimesh.Trimesh, resolution: int) -> UVValidation:
 
     span = uv.max(axis=0) - uv.min(axis=0)
     tri_uv = uv[faces]
-    doubled_area = np.abs(np.cross(tri_uv[:, 1] - tri_uv[:, 0], tri_uv[:, 2] - tri_uv[:, 0]))
+    edge_a, edge_b = tri_uv[:, 1] - tri_uv[:, 0], tri_uv[:, 2] - tri_uv[:, 0]
+    doubled_area = np.abs(edge_a[:, 0] * edge_b[:, 1] - edge_a[:, 1] * edge_b[:, 0])
     nondegenerate = doubled_area > 1e-12
     metrics.update({
         "uv_extent": span.tolist(),

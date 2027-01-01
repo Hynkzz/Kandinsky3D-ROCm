@@ -1,3 +1,4 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 #include <ATen/ATen.h>
 #include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
@@ -45,7 +46,7 @@ __device__ int select_ids(int lane, int3 q, int f, const char4* offsets,
     for (int j = 0; j < 96 && count < 32; j += 32) {
         char4 o = offsets[parity*128 + j + lane];
         int id = o.w == 127 ? -1 : lookup(q.x/2 + o.x, q.y/2 + o.y, q.z/2 + o.z, f, bits, base);
-        unsigned valid = __ballot_sync(0xffffffff, id >= 0);
+        unsigned valid = __ballot_sync(0xffffffffull, id >= 0);
         int slot = count + __popc(valid & ((1u << lane) - 1));
         if (id >= 0 && slot < 32) scratch[slot] = id - start;
         count += __popc(valid);
@@ -55,7 +56,7 @@ __device__ int select_ids(int lane, int3 q, int f, const char4* offsets,
     int id = lane < count ? scratch[lane] : -1;
     for (int k = 2; k <= 32; k *= 2) {
         for (int j = k/2; j; j /= 2) {
-            int peer = __shfl_xor_sync(0xffffffff, id, j);
+            int peer = __shfl_xor_sync(0xffffffffull, id, j);
             id = (((lane & k) == 0) == ((lane & j) == 0)) ? max(id, peer) : min(id, peer);
         }
     }
@@ -64,7 +65,7 @@ __device__ int select_ids(int lane, int3 q, int f, const char4* offsets,
 #define MODE_REL 39
 #define NUM_REL 35
 #define BIAS_Q 0
-#define FULL_MASK 0xffffffffu
+#define FULL_MASK 0xffffffffull
 __device__ __forceinline__ float smooth_rel_clamp_value(float x, float clamp_max) {
     if (clamp_max <= 0.0f) return x;
 

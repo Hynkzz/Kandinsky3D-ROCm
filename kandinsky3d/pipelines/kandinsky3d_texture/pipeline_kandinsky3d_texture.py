@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 """Standalone inference pipeline for six-view albedo and material generation."""
 
 from contextlib import nullcontext
@@ -20,6 +21,7 @@ import trimesh
 from ...models.transformers.cogview_texture import Kandinsky3DTextureTransformer
 from ...rendering.blender import render_six_view, resolve_blender
 from ...texture_projection import run_def
+from ...utils.torch_utils import limit_conv_workspace
 from ...uv_utils import prepare_mesh_uv
 from .output import Kandinsky3DTexturePipelineOutput
 
@@ -57,6 +59,7 @@ class Kandinsky3DTexturePipeline(DiffusionPipeline):
             blender_path=blender_path, align_image_to_mesh=align_image_to_mesh,
             pbr_start=pbr_start,
         )
+        limit_conv_workspace(vae)
         self.vae_scale_factor = 2 ** (len(vae.config.block_out_channels) - 1)
 
     @classmethod

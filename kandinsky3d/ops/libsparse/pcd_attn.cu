@@ -1,3 +1,4 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 #include <algorithm>
 #include <cmath>
 #include <type_traits>
@@ -10,18 +11,20 @@
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAGuard.h>
 
+#if !defined(USE_ROCM) && !defined(__HIP__)
 #include <cuda/atomic>
+#endif
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-#include <cutil_math.h>
+#include <vec_math.h>
 
 #include <bvh.h>
 #include <pcd_attn.h>
 
 #define WARP_SIZE 32
 #define WARPS_PER_BLOCK 4
-#define FULL_MASK 0xFFFFFFFFu
+#define FULL_MASK 0xFFFFFFFFull
 __host__ __device__ __forceinline__ size_t align16(size_t x) {
     return (x + 15) & ~size_t(15);
 }
@@ -212,9 +215,14 @@ __global__ void pcd_knn_kernel(const int M_TOTAL, const int K, const float radiu
     if constexpr (MARK_SUPPORT) {
         if (lane < count) {
             const int id = sorted_to_orig[hpid[lane]];
+#if defined(USE_ROCM) || defined(__HIP__)
+            if (__atomic_load_n(&nn_idx[id], __ATOMIC_RELAXED) == 0)
+                __atomic_store_n(&nn_idx[id], 1, __ATOMIC_RELAXED);
+#else
             cuda::atomic_ref<int, cuda::thread_scope_device> flag(nn_idx[id]);
             if (flag.load(cuda::memory_order_relaxed) == 0)
                 flag.store(1, cuda::memory_order_relaxed);
+#endif
         }
         return;
     }

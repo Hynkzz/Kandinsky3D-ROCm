@@ -1,8 +1,13 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 #include <torch/extension.h>
 #include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAException.h>
-#include "attention.cuh"
+#if defined(USE_ROCM) || defined(__HIP__) || defined(__HIP_PLATFORM_AMD__)
+#define KANDINSKY3D_ROCM 1
+#else
+#include "attention.cuh" // PTX tensor-core attention: NVIDIA only. ROCm uses PyTorch SDPA.
+#endif
 
 // Each block rotates all heads of one token. Compute angles in double precision.
 template <typename scalar_t>
@@ -113,7 +118,7 @@ static Rows packed_rows(const at::Tensor &x) {
 __device__ float warp_sum(float x) {
     #pragma unroll
     for (int delta = 16; delta; delta /= 2)
-        x += __shfl_xor_sync(0xffffffff, x, delta);
+        x += __shfl_xor_sync(0xffffffffull, x, delta);
     return x;
 }
 
@@ -233,6 +238,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     });
     m.def("layer_norm", &norm_cuda<true>);
     m.def("swiglu", &swiglu_cuda);
+#ifndef KANDINSKY3D_ROCM
     m.def("attention", &kandi::attention);
     m.def("windowed_attention", &kandi::windowed_attention);
+#endif
 }

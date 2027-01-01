@@ -1,6 +1,7 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 
 
-#include <cutil_math.h>
+#include <vec_math.h>
 #include <mesh.h>
 #include <chrono>
 #include <c10/cuda/CUDAGuard.h>

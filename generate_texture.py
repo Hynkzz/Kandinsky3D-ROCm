@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 """Texture a mesh using a Kandinsky3D texture model.
 
 Example:
@@ -56,7 +57,11 @@ def prepare_conditioning_image(image: Image.Image, *, remove_background: bool,
 
 
 def configure_offload(pipe, mode: str, *, gpu_id: int = 0) -> None:
-    if mode == "model":
+    if mode == "model" and torch.version.hip:
+        from kandinsky3d.utils.torch_utils import enable_staged_model_offload
+
+        enable_staged_model_offload(pipe, gpu_id)
+    elif mode == "model":
         pipe.enable_model_cpu_offload(gpu_id=gpu_id)
     elif mode == "sequential":
         pipe.enable_sequential_cpu_offload(gpu_id=gpu_id)

@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 """Sparse decoding and field repair for the hybrid VAE.
 
 The decoder finds the occupied voxels that contribute to each query, evaluates
@@ -18,11 +19,26 @@ import numpy as np
 import torch
 import triton
 import triton.language as tl
-from triton.language.extra.cuda import libdevice
 
 from kandinsky3d.nn.layers.embeddings import get_positional_encoding
 from kandinsky3d.ops import sparse
 from kandinsky3d.utils.torch_utils import cuda_workspace
+
+
+# Triton exposes popc/ffs only for CUDA. These forms compile on every backend.
+@triton.jit
+def _popc(x):
+    x = x.to(tl.uint32)
+    x = x - ((x >> 1) & 0x55555555)
+    x = (x & 0x33333333) + ((x >> 2) & 0x33333333)
+    x = (x + (x >> 4)) & 0x0F0F0F0F
+    return ((x * 0x01010101) >> 24).to(tl.int32)
+
+
+@triton.jit
+def _ffs(x):
+    x = x.to(tl.int32)
+    return tl.where(x == 0, 0, _popc(x ^ (x - 1)))
 
 
 # Sorted lattice support and sparse upsampler tiles
@@ -395,7 +411,7 @@ def _mark(coords, bitmap, n_cells, row_stride: tl.constexpr, grid: tl.constexpr,
 def _rank_blocks(bitmap, local_ranks, totals, n_words, block: tl.constexpr):
     group = tl.program_id(0)
     i = group * block + tl.arange(0, block)
-    count = libdevice.popc(tl.load(bitmap + i, i < n_words, 0))
+    count = _popc(tl.load(bitmap + i, i < n_words, 0))
     tl.store(local_ranks + i, tl.cumsum(count) - count, i < n_words)
     tl.store(totals + group, tl.sum(count, 0))
 
@@ -423,7 +439,7 @@ def _emit_keys(
     words_per_row = (grid + 32) // 32
     key = (i // words_per_row).to(tl.int64) * (grid + 1) + (i % words_per_row) * 32
     while tl.max((bits != 0).to(tl.int32), axis=0) != 0:
-        bit = libdevice.ffs(bits.to(tl.int32)) - 1
+        bit = _ffs(bits.to(tl.int32)) - 1
         tl.store(keys + rank, key + bit, bits != 0)
         rank += 1
         bits = bits & (bits - 1)
@@ -452,7 +468,7 @@ def _map_cells(
     bits = tl.load(bitmap + word, valid, 0).to(tl.uint32)
     lower_bits = (1 << (z % 32)).to(tl.uint32) - 1
     rank = _word_rank(word, valid, local_ranks, prefix, rank_block)
-    tl.store(out + i, rank + libdevice.popc((bits & lower_bits).to(tl.int32)), valid)
+    tl.store(out + i, rank + _popc((bits & lower_bits).to(tl.int32)), valid)
 
 
 def packed_fmc_corners(coords, cubes, grid):

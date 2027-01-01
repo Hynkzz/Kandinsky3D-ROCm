@@ -1,4 +1,5 @@
-#include <cutil_math.h>
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
+#include <vec_math.h>
 #include <bvh.h>
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAStream.h>

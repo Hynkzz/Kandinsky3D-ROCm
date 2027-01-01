@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 import os
 
 from . import custom_ops
@@ -14,7 +15,7 @@ def _init(verbose: bool = True):
             ext_name = os.getenv("LIBSPARSE_EXT_NAME", "libsparse")
             _libsparse = custom_ops.load_ext(
                 ext_name,
-                headers=["../libmesh/cutil_math.h", "../libmesh/bvh.h", "pcd_attn.h", "grid_knn.cuh"],
+                headers=["../libmesh/cutil_math.h", "../libmesh/vec_math.h", "../libmesh/bvh.h", "pcd_attn.h", "grid_knn.cuh"],
                 sources=["../libmesh/bvh.cu", "pcd_attn.cu", "lattice_field.cu", "libsparse.cpp"],
                 source_root=os.path.join(os.path.dirname(__file__), "libsparse"),
                 verbose=verbose,

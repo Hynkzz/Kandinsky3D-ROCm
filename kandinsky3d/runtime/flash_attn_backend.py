@@ -1,3 +1,4 @@
+# Modified for AMD ROCm support in 2027, see README_ROCM.md
 """Select the attention backend for each geometry stage."""
 
 import os
@@ -9,9 +10,14 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 
+def is_rocm():
+    """gfx1200/gfx1201 also report capability (12, 0), so the number alone does not mean SM120."""
+    return torch.version.hip is not None
+
+
 def sdpa_context(device, *, dense=False):
     # Use the same fused fallback on SM120 with Linux and Windows PyTorch wheels.
-    if device.type == "cuda" and torch.cuda.get_device_capability(device) == (12, 0):
+    if device.type == "cuda" and not is_rocm() and torch.cuda.get_device_capability(device) == (12, 0):
         return sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION)
     if dense:
         return sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION])
@@ -23,8 +29,12 @@ def flash_backend(stage):
     pref = os.environ.get(f"KANDINSKY3D_{stage}_FLASH_BACKEND", "auto").strip().lower()
     if pref not in ("auto", "fa2", "fa3", "kandi", "sdpa"):
         raise ValueError(f"Unknown KANDINSKY3D_{stage}_FLASH_BACKEND: {pref!r}")
+    if pref == "kandi" and is_rocm():
+        raise ValueError("The kandi attention backend uses NVIDIA tensor cores; use sdpa on ROCm")
     if pref != "auto":
         return pref
+    if is_rocm():
+        return "fa2" if find_spec("flash_attn") is not None else "sdpa"
     if torch.cuda.is_available():
         capability = torch.cuda.get_device_capability()
         if capability == (12, 0):

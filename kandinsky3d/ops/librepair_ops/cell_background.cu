@@ -1,10 +1,13 @@
+// Modified for AMD ROCm support in 2027, see README_ROCM.md
 // Exact inactive-cell equality connectivity for q=2, with z-run compression.
 #include <torch/extension.h>
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAStream.h>
 #include <cuda_runtime.h>
+#if !defined(USE_ROCM) && !defined(__HIP__)
 #include <cuda/atomic>
+#endif
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -28,13 +31,20 @@ __device__ int64_t lower_bound_index(const int64_t *a, int64_t n, int64_t key) {
     }
     return l;
 }
+__device__ int load_relaxed(int *p) {
+#if defined(USE_ROCM) || defined(__HIP__)
+    return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+    return cuda::atomic_ref<int, cuda::thread_scope_device>(*p).load(cuda::memory_order_relaxed);
+#endif
+}
 __device__ int root(int a, int *parents) {
     // Every parent link decreases and zero is the exterior root.
     while (a != 0) {
-        int b = cuda::atomic_ref<int, cuda::thread_scope_device>(parents[a]).load(cuda::memory_order_relaxed);
+        int b = load_relaxed(parents + a);
         if (b == a || b == 0)
             return b;
-        int c = cuda::atomic_ref<int, cuda::thread_scope_device>(parents[b]).load(cuda::memory_order_relaxed);
+        int c = load_relaxed(parents + b);
         if (c != b)
             atomicCAS(parents + a, b, c);
         a = b;
