@@ -51,8 +51,9 @@ python generate_texture.py front.png output.glb textured/ --model weights/tex-bf
 
 ![A barber chair painted from one and from two pictures](assets/back-image.jpg)
 
-Mean difference from the original base colour, seen from three directions behind the chair: 66 of 255 with one picture, 22 with two.
-From the front it is 22 and 20. This is one object with one seed, so take it as an example, not as a benchmark.
+Mean difference from the original base colour, seen from three directions behind the chair: 63 of 255 with one picture (seven seeds, 34 to 81)
+and 26 with two (five seeds, 22 to 29). From the front it is 22 in both cases. The picture shows seed 42. This is a single object, so take it
+as an example, not as a benchmark.
 
 * The pictures do not have to be exactly opposite. The camera directions are found by comparing outlines and are printed.
 * In every step the model is asked once per picture. Each part of the surface follows the picture that faces it, with a soft change in between.
