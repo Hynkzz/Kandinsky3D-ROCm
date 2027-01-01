@@ -2,6 +2,7 @@
 
 python tests/rocm_ops_check.py OUT.npz            run every kernel three times, compare with CPU references, save the results
 python tests/rocm_ops_check.py --diff A.npz B.npz  compare two saved runs (for example ROCm and CUDA)
+Options after OUT.npz: --small (little inputs, for emulated cards), --only NAME,NAME (kernels whose name starts so)
 """
 import sys
 
@@ -36,6 +37,8 @@ from scipy.ndimage import binary_dilation, label  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
 
 D = torch.device("cuda")
+SMALL = "--small" in sys.argv
+ONLY = tuple(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else ("",)
 OUT, FAIL = {}, []
 
 
@@ -50,6 +53,8 @@ def rows(x):
 
 def run(name, fn, check=None):
     """Three runs must agree; a wrong but stable answer is caught by check or by --diff."""
+    if not name.startswith(ONLY):
+        return
     try:
         r = [[t.cpu().numpy() if torch.is_tensor(t) else np.asarray(t) for t in fn()] for _ in range(3)]
         same = all(len(a) == len(b) and all(np.array_equal(x, y, equal_nan=x.dtype.kind == "f") for x, y in zip(a, b)) for a, b in ((r[0], r[1]), (r[0], r[2])))
@@ -73,14 +78,16 @@ def close(ref, tol):
 
 
 rng = np.random.default_rng(7)
+size = lambda full, small: small if SMALL else full  # noqa: E731
 half = lambda *s: rng.normal(size=s).astype(np.float16)  # noqa: E731
 
 # --- librope
-x, pos = half(2, 500, 4, 48), rng.uniform(-1, 1, (2, 500, 3)).astype(np.float32)
+R = size(500, 60)
+x, pos = half(2, R, 4, 48), rng.uniform(-1, 1, (2, R, 3)).astype(np.float32)
 Q = 8
 inv = np.exp(-np.log(100.0) * np.arange(Q) / Q)
 ang = pos.astype(np.float64)[:, :, None, :, None] * inv
-u = x.astype(np.float64).reshape(2, 500, 4, 3, 2, Q)
+u = x.astype(np.float64).reshape(2, R, 4, 3, 2, Q)
 ref = np.stack([u[..., 0, :] * np.cos(ang) - u[..., 1, :] * np.sin(ang), u[..., 1, :] * np.cos(ang) + u[..., 0, :] * np.sin(ang)], -2).reshape(x.shape)
 
 
@@ -92,19 +99,19 @@ def rope():
 
 run("rope_nd", rope, close(ref, 4e-3))
 for w in (48, 768, 1536):
-    a, s, b = half(3, 700, w), half(w), half(w)
+    a, s, b = half(3, size(700, 40), w), half(w), half(w)
     z = a.astype(np.float64)
     rms = z / np.sqrt((z**2).mean(-1, keepdims=True) + 1e-6)
     c = z - z.mean(-1, keepdims=True)
     lay = c / np.sqrt((c**2).mean(-1, keepdims=True) + 1e-6)
     run(f"rms_norm_{w}", lambda: [librope.rms_norm(gpu(a), gpu(s), 1e-6)], close(rms * s, 0.02))
     run(f"layer_norm_{w}", lambda: [librope.layer_norm(gpu(a), gpu(s), gpu(b), 1e-6)], close(lay * s + b, 0.02))
-g, v = half(3, 700, 768), half(3, 700, 768)
+g, v = half(3, size(700, 40), 768), half(3, size(700, 40), 768)
 zg = g.astype(np.float64)
 run("swiglu", lambda: [librope.swiglu(gpu(g), gpu(v))], close(zg / (1 + np.exp(-zg)) * v, 0.02))
 
 # --- libmesh
-vox = np.unique(rng.integers(0, 128, (60000, 3)), axis=0).astype(np.int32)
+vox = np.unique(rng.integers(0, 128, (size(60000, 3000), 3)), axis=0).astype(np.int32)
 
 
 def greedy(n):
@@ -115,12 +122,13 @@ def greedy(n):
     return np.array(out)
 
 
-run("voxel_fps", lambda: [libmesh.voxel_fps(gpu(vox), 1024, 128)], close(greedy(1024), 0))
-pts = rng.random((200000, 3)).astype(np.float32)
+picks = size(1024, 64)
+run("voxel_fps", lambda: [libmesh.voxel_fps(gpu(vox), picks, 128)], close(greedy(picks), 0))
+pts = rng.random((size(200000, 4000), 3)).astype(np.float32)
 grid = np.zeros((64,) * 3, bool)
 grid[tuple(np.floor(pts * 64).astype(int).T)] = True
 run("voxels_from_points", lambda: [libmesh.voxels_from_points(gpu(pts), 64).reshape(64, 64, 64).int()], close(grid.astype(int), 0))
-ball = trimesh.creation.icosphere(subdivisions=5, radius=0.37)
+ball = trimesh.creation.icosphere(subdivisions=size(5, 4), radius=0.37)
 tri = (ball.vertices + 0.5)[ball.faces].astype(np.float32)
 
 
@@ -141,7 +149,7 @@ run("dilate_coords", lambda: [libmesh.dilate_coords(gpu(co), 1, 1, 64).int()],
 two = trimesh.util.concatenate([ball, ball.copy().apply_translation([2, 0, 0])])
 run("oriented_components", lambda: [libmesh.get_oriented_components(gpu(two.vertices, torch.float32), gpu(two.faces, torch.int32), np.pi - 1e-6)],
     lambda y: f"{'' if len(np.unique(y)) == 2 and len(np.unique(y[:len(ball.faces)])) == 1 else 'BAD '}{len(np.unique(y))} parts")
-N = 96
+N = size(96, 24)
 P = np.stack(np.meshgrid(*[np.linspace(-1, 1, N + 1)] * 3, indexing="ij"), -1)
 sdf = np.linalg.norm(P, axis=-1) - 0.7
 base = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing="ij"), -1).reshape(-1, 1, 3) + CORNERS
@@ -159,18 +167,19 @@ def solid(r, tol):
 
 fmc = lambda: list(libmesh.fmc_forward(gpu(P.reshape(-1, 3), torch.float32), gpu(sdf.reshape(-1), torch.float32), gpu(cube, torch.int64), 0.0))[:2]  # noqa: E731
 run("fmc", fmc, solid(0.7, 0.01))
-big = trimesh.creation.icosphere(subdivisions=7, radius=0.7)
+big = trimesh.creation.icosphere(subdivisions=size(7, 4), radius=0.7)
+goal, round_error = size(5000, 500), size(0.01, 0.03)
 for wave in (True, False):
-    run(f"simplify_{'multi' if wave else 'single'}", lambda: list(libmesh.simplify(gpu(big.vertices, torch.float32), gpu(big.faces, torch.int32), 5000, 10000, -1.0, wave, 0))[:2], solid(0.7, 0.01))
+    run(f"simplify_{'multi' if wave else 'single'}", lambda: list(libmesh.simplify(gpu(big.vertices, torch.float32), gpu(big.faces, torch.int32), goal, 2 * goal, -1.0, wave, 0))[:2], solid(0.7, round_error))
 # A rough surface: the strict normal limit alone stops far above the target here
 rough = big.vertices * (1 + 0.004 * np.random.default_rng(0).normal(size=(len(big.vertices), 1)))
-run("simplify_rough", lambda: list(libmesh.simplify(gpu(rough, torch.float32), gpu(big.faces, torch.int32), 5000, 512, -1.0, True, 0))[:2],
-    lambda v, t, *_: f"{'BAD ' if len(t) > 5000 else ''}target 5000, {solid(0.7, 0.03)(v, t)}".replace("target 5000, BAD", "BAD target 5000,"))
+run("simplify_rough", lambda: list(libmesh.simplify(gpu(rough, torch.float32), gpu(big.faces, torch.int32), goal, 512, -1.0, True, 0))[:2],
+    lambda v, t, *_: f"{'BAD ' if len(t) > goal else ''}target {goal}, {solid(0.7, 0.03)(v, t)}".replace(f"target {goal}, BAD", f"BAD target {goal},"))
 
 # --- libsparse
-pc, qs = rng.random((50000, 3)).astype(np.float32), rng.random((20000, 3)).astype(np.float32)
-tree = cKDTree(pc)
-dist = tree.query(qs, k=8, distance_upper_bound=0.05)
+pc, qs = rng.random((size(50000, 2000), 3)).astype(np.float32), rng.random((size(20000, 500), 3)).astype(np.float32)
+tree, near = cKDTree(pc), size(0.05, 0.15)
+dist = tree.query(qs, k=8, distance_upper_bound=near)
 
 
 def knn(*r):
@@ -184,13 +193,13 @@ def knn(*r):
     return f"{'' if bad <= 2 else 'BAD '}{bad} of {len(qs)} queries differ from the KD-tree"
 
 
-run("pcd_knn", lambda: [a for a in (lambda r: r if isinstance(r, (list, tuple)) else [r])(libsparse.pcd_knn(gpu(qs), gpu(pc), 8, 0.05))], knn)
+run("pcd_knn", lambda: [a for a in (lambda r: r if isinstance(r, (list, tuple)) else [r])(libsparse.pcd_knn(gpu(qs), gpu(pc), 8, near))], knn)
 
 # The field decoder: a thin shell of active voxels on the 1024 lattice, queried at voxel corners
 F = 1024
-n = rng.normal(size=(400000, 3))
-vx = np.unique(np.floor((n / np.linalg.norm(n, axis=1, keepdims=True) * 0.08 + 1) * F / 2).astype(np.int32), axis=0)
-corner = np.unique(vx[rng.integers(0, len(vx), 60000)] + rng.integers(0, 2, (60000, 3)), axis=0)
+n = rng.normal(size=(size(400000, 20000), 3))
+vx = np.unique(np.floor((n / np.linalg.norm(n, axis=1, keepdims=True) * size(0.08, 0.02) + 1) * F / 2).astype(np.int32), axis=0)
+corner = np.unique(vx[rng.integers(0, len(vx), size(60000, 1500))] + rng.integers(0, 2, (size(60000, 1500), 3)), axis=0)
 ps, cs = ((vx + 0.5) / F * 2 - 1).astype(np.float32), (corner / F * 2 - 1).astype(np.float32)
 reach, unit = 3 * (1 - 1e-6) * np.sqrt(3) / F, lambda a: gpu((a + 1) / 2, torch.float32)
 qf, kf, vf = (gpu(rng.normal(size=(len(a), 96)).astype(np.float16)) for a in (cs, ps, ps))
@@ -226,14 +235,14 @@ e = hole.edges
 key, n = np.unique(np.sort(e, 1), axis=0, return_counts=True)
 run("boundary_edges", lambda: [rows(librepair_ops.boundary_edges_cuda(gpu(hole.faces, torch.int64)).cpu().numpy())],
     lambda y: f"{'' if np.array_equal(np.unique(np.sort(y, 1), axis=0), key[n == 1]) else 'BAD '}{len(y)} edges")
-o = rng.uniform(-1, 1, (20000, 3))
+o = rng.uniform(-1, 1, (size(20000, 500), 3))
 o /= np.linalg.norm(o, axis=1, keepdims=True)
-d = rng.uniform(-0.3, 0.3, (20000, 3)) - o
+d = rng.uniform(-0.3, 0.3, (len(o), 3)) - o
 d /= np.linalg.norm(d, axis=1, keepdims=True)
 run("trace_mesh_rays", lambda: [a for a in (lambda r: r if isinstance(r, (list, tuple)) else [r])(librepair_ops.trace_mesh_rays(
     gpu(ball.vertices[ball.faces], torch.float64), gpu(o), gpu(d), torch.full((len(o),), -1, device=D, dtype=torch.int64), 1e-6, 10.0, 3))])
 cell = librepair_ops.cell_repair
-M = 48
+M = size(48, 16)
 occupied = binary_dilation(rng.random((M,) * 3) < 0.10, np.ones((2,) * 3))
 filled = occupied.copy()
 part = np.argwhere(filled)[::7]
@@ -247,18 +256,19 @@ def regions(starts, ends, roots, *_):
 
 
 run("cell_background", lambda: list(cell.background(gpu(filled.reshape(-1)), gpu(pk, torch.int64), gpu(masks, torch.int32), M)), regions)
-q = rng.integers(0, 4000, (1500, 8))
+cells = size(4000, 400)
+q = rng.integers(0, cells, (size(1500, 150), 8))
 
 
 def parts(y):
     import scipy.sparse as sp
     from scipy.sparse.csgraph import connected_components
-    k, lab = connected_components(sp.coo_matrix((np.ones(q.size - len(q)), (np.repeat(q[:, 0], 7), q[:, 1:].reshape(-1))), shape=(4000,) * 2), directed=False)
+    k, lab = connected_components(sp.coo_matrix((np.ones(q.size - len(q)), (np.repeat(q[:, 0], 7), q[:, 1:].reshape(-1))), shape=(cells,) * 2), directed=False)
     pair = np.unique(np.c_[lab, y], axis=0)
     return f"{'' if len(pair) == k == len(np.unique(y)) else 'BAD '}{k} components"
 
 
-run("cell_components", lambda: [cell.cell_components(gpu(q, torch.int64), 4000)], parts)
+run("cell_components", lambda: [cell.cell_components(gpu(q, torch.int64), cells)], parts)
 np.savez_compressed(sys.argv[1], **OUT)
 print(f"{torch.cuda.get_device_name(0)}: {'ALL OK' if not FAIL else 'FAILED ' + ', '.join(FAIL)}")
 sys.exit(bool(FAIL))
