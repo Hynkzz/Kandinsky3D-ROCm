@@ -65,9 +65,10 @@ jobs:
         env:
           K3D_GFX: gfx1032
         run: |
+          $ErrorActionPreference = 'Continue'   # as in windows_generate.ps1: warnings of native programs are not errors
           New-Item -ItemType Directory -Force C:\k3d\.local | Out-Null; Set-Location C:\k3d
           Invoke-WebRequest -UseBasicParsing https://github.com/Hynkzz/Kandinsky3D-ROCm/releases/download/windows-wheels/chair-latents.pt -OutFile C:\k3d\.local\chair-latents.pt
           $lines = & .venv\Scripts\python.exe tests\rocm_profile.py C:\k3d\.local\chair-latents.pt 2>&1 | ForEach-Object { "$_" }
           $lines | Select-Object -Last 5
-          if (-not ($lines -match 'No CUDA GPUs are available')) { exit 1 }
+          if (-not ($lines -match 'No (CUDA|HIP) GPUs are available')) { exit 1 }
           exit 0
