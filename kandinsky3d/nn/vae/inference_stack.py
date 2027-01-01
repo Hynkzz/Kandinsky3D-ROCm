@@ -1,6 +1,6 @@
 
 from ...errors import GeometryDecodeError
-from ...utils.torch_utils import cuda_workspace, flush
+from ...utils.torch_utils import by_rows, cuda_workspace, flush
 from itertools import product
 from typing import Any, Dict, List, Mapping, Tuple
 import numpy as np
@@ -229,6 +229,7 @@ class FFN(torch.nn.Module):
         super().__init__()
         out_dim = out_dim or dim
         self.norm = RMSNorm(dim)
+        self.mul = mul
         self.ffn0 = Linear(dim, dim * mul * 2, bias=True)
         self.ffn1 = Linear(dim * mul, out_dim, bias=False)
 
@@ -238,7 +239,7 @@ class FFN(torch.nn.Module):
         return out
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self._forward(x)
+        return by_rows(self._forward, x, 4 * self.mul + 4)
 
 
 class Pruner(torch.nn.Module):
@@ -310,10 +311,12 @@ class TransformerBlock(torch.nn.Module):
         h = self.to_out(h.view(*h.shape[:2], -1))
         x = x + self.attn_resnorm(h)
 
-        h, gate = self.ffn0(self.ffn_norm(x)).chunk(2, dim=-1)
-        h = self.ffn1(swiglu(gate, h))
-        x = x + self.ffn_resnorm(h)
+        x = x + self.ffn_resnorm(by_rows(self._ffn, x, 20))
         return x
+
+    def _ffn(self, x: torch.Tensor) -> torch.Tensor:
+        h, gate = self.ffn0(self.ffn_norm(x)).chunk(2, dim=-1)
+        return self.ffn1(swiglu(gate, h))
 
     def forward(self, x: torch.Tensor, pos: torch.Tensor = None, attn_order=None, window=-1) -> torch.Tensor:
         return self._forward(x, pos, attn_order, window)

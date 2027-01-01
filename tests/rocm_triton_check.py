@@ -1,4 +1,4 @@
-"""python tests/rocm_triton_check.py : Triton kernels, attention fallback and sparse convolution against plain PyTorch references (no weights)."""
+"""python tests/rocm_triton_check.py [--small] : Triton kernels, attention fallback and sparse convolution against plain PyTorch references (no weights)."""
 import sys
 
 import numpy as np
@@ -11,6 +11,7 @@ from kandinsky3d.ops import decode_ops, grid, rope
 from kandinsky3d.runtime.flash_attn_backend import flash_backend, sdpa_context, windowed_sdpa
 
 D, FAIL = torch.device("cuda"), []
+SMALL = "--small" in sys.argv   # for emulated cards
 torch.manual_seed(3)
 
 
@@ -50,14 +51,15 @@ report("cell_keys_to_corner_keys", torch.equal(got.sort(1).values, want.sort(1).
 w = grid.corner_keys_to_world(want.reshape(-1), 64, [-1.0] * 3, [1.0] * 3)
 report("corner_keys_to_world", (w - (c.reshape(-1, 3) / 32.0 - 1)).abs().max() < 1e-6)
 
-q, k, v = (torch.randn(1, 12, n, 96, device=D) for n in (4096, 3000, 3000))
+q, k, v = (torch.randn(1, 12, n, 96, device=D) for n in ((300, 200, 200) if SMALL else (4096, 3000, 3000)))
 ref = F.softmax(q.double() @ k.double().transpose(-1, -2) / 96**0.5, -1) @ v.double()
 with sdpa_context(D, dense=True):
     out = F.scaled_dot_product_attention(q.half(), k.half(), v.half())
 report("sdpa fp16", (out.double() - ref).abs().max() < 5e-3, f"max {(out.double() - ref).abs().max():.2g}, backend {flash_backend('DIT')}")
-qkv, cu = torch.randn(3000, 3, 8, 48, device=D).half(), torch.tensor([0, 1100, 1100, 3000], device=D)
+N1, N2 = (110, 300) if SMALL else (1100, 3000)
+qkv, cu = torch.randn(N2, 3, 8, 48, device=D).half(), torch.tensor([0, N1, N1, N2], device=D)
 out, ref = windowed_sdpa(qkv, cu, 64), []
-for lo, hi in ((0, 1100), (1100, 3000)):
+for lo, hi in ((0, N1), (N1, N2)):
     q, k, v = qkv[lo:hi].double().permute(1, 2, 0, 3)
     far = (torch.arange(hi - lo, device=D)[:, None] - torch.arange(hi - lo, device=D)).abs() > 64
     ref.append((F.softmax((q @ k.transpose(-1, -2) / 48**0.5).masked_fill(far, -torch.inf), -1) @ v).transpose(0, 1))
@@ -66,7 +68,7 @@ report("windowed_sdpa", (out.double() - torch.cat(ref)).abs().max() < 5e-3)
 import flex_gemm  # noqa: E402
 
 flex_gemm.ops.spconv.set_algorithm(flex_gemm.ops.spconv.Algorithm.MASKED_IMPLICIT_GEMM)
-R, C = 40, 128
+R, C = (12, 32) if SMALL else (40, 128)
 idx = (torch.rand(R, R, R, device=D) < 0.3).nonzero().int()
 coords = torch.cat([torch.zeros(len(idx), 1, dtype=torch.int32, device=D), idx], 1)
 feats, W, B = torch.randn(len(idx), C, device=D).half(), (torch.randn(C, 3, 3, 3, C, device=D) * 0.02).half(), torch.randn(C, device=D).half()

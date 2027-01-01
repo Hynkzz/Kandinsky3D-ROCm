@@ -15,6 +15,27 @@ def cuda_workspace(device):
     return max(0, capacity * 19 // 20 - torch.cuda.memory_allocated(device))
 
 
+def by_rows(function, x, expansion):
+    """``function(x)`` for a function that treats every row (dim -2) on its own.
+
+    Runs in pieces when working memory of ``expansion`` times ``x`` is not available.
+    """
+    rows = x.shape[-2]
+    need = expansion * x.nbytes
+    room = cuda_workspace(x.device) if x.is_cuda else need
+    if need <= room or rows < 2:
+        return function(x)
+    step = min(max(rows // 64, int(rows * (room - x.nbytes) / (2 * need)), 1), rows)
+    out = None
+    for start in range(0, rows, step):
+        part = function(x.narrow(-2, start, min(step, rows - start)))
+        if out is None:
+            out = part.new_empty(*part.shape[:-2], rows, part.shape[-1])
+        out.narrow(-2, start, part.shape[-2]).copy_(part)
+        del part
+    return out
+
+
 def flush(*, generation: int = 2) -> None:
     """Collect the requested GC generation and release unused CUDA cache blocks."""
     gc.collect(generation)
