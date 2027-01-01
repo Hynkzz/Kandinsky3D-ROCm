@@ -44,6 +44,9 @@ def has_fused_sdpa(device):
 
 def chunked_sdpa(query, key, value, attn_mask=None, scale=None, *, room=None):
     """Exact attention in float32 that computes as many query rows at once as fit in ``room`` bytes."""
+    if attn_mask is not None:
+        attn_mask = attn_mask.reshape((1,) * (2 - attn_mask.ndim) + attn_mask.shape)
+        query = query.expand(torch.broadcast_shapes(query.shape[:-2], attn_mask.shape[:-2]) + query.shape[-2:])
     batch = torch.broadcast_shapes(query.shape[:-2], key.shape[:-2], value.shape[:-2])
     rows, keys = query.shape[-2], key.shape[-2]
     scale = 1 / math.sqrt(query.shape[-1]) if scale is None else scale
@@ -75,9 +78,7 @@ def own_sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, 
             query, key, value, attn_mask, dropout_p, is_causal, scale=scale, enable_gqa=enable_gqa)
     if torch.is_autocast_enabled("cuda"):
         dtype = torch.get_autocast_dtype("cuda")
-        query, key, value = (t.to(dtype) if t.is_floating_point() else t for t in (query, key, value))
-        if attn_mask is not None and attn_mask.is_floating_point():
-            attn_mask = attn_mask.to(dtype)
+        query, key, value = query.to(dtype), key.to(dtype), value.to(dtype)
     if attn_mask is None and scale is None and is_rocm():
         out = dot2_attention(query, key, value)
         if out is not None:

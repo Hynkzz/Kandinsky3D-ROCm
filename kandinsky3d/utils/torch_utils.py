@@ -76,7 +76,7 @@ def _size(module) -> int:
 def blocks_to_stream(module, device, workspace: int) -> list:
     """Blocks of ``module`` that cannot stay on the card if ``workspace`` bytes have to remain free.
 
-    Empty when the whole module fits, and for modules without a list of blocks.
+    Empty when the whole module fits, and for modules without a list of independent blocks.
     """
     room = cuda_workspace(device) - workspace
     if _size(module) <= room:
@@ -85,6 +85,8 @@ def blocks_to_stream(module, device, workspace: int) -> list:
     if not lists:
         return []
     blocks = list(max(lists, key=_size))
+    if len({id(t) for block in blocks for t in _tensors(block).values()}) != sum(len(_tensors(b)) for b in blocks):
+        return []  # blocks that share weights cannot come and go on their own
     sizes = [_size(block) for block in blocks]
     # Outside the list everything stays, and one streamed block at a time needs a place.
     room -= _size(module) - sum(sizes) + max(sizes)
@@ -97,7 +99,7 @@ def blocks_to_stream(module, device, workspace: int) -> list:
 
 @contextmanager
 def stream_blocks(blocks, device):
-    """Load each block just before it runs and free it right after. Inference only."""
+    """Load each block just before it runs and free it right after. Inference only: changed buffers are dropped."""
     handles, loaded = [], {}
 
     def load(block, *_):

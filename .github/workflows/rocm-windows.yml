@@ -52,8 +52,10 @@ jobs:
           New-Item -ItemType Directory out | Out-Null
           $bad = 0
           foreach ($p in 'kandinsky3d/ops', 'flex') {
-            uv build -q --wheel --no-build-isolation -p C:\v -o out $p 2>&1 | Tee-Object "out/$(Split-Path $p -Leaf).log" | Select-Object -Last 60
-            if ($LASTEXITCODE) { $bad = 1 }
+            $log = "$PWD/out/$(Split-Path $p -Leaf).log"
+            Push-Location $p; python setup.py -q bdist_wheel -d "$env:GITHUB_WORKSPACE/out" *> $log; if ($LASTEXITCODE) { $bad = 1 }; Pop-Location
+            Select-String -Path $log -Pattern 'error|warning: unused|FAILED|Traceback' -Context 0, 6 | Select-Object -First 12
+            Get-Content $log -Tail 25
           }
           Get-ChildItem out; exit $bad
       - uses: actions/upload-artifact@v4

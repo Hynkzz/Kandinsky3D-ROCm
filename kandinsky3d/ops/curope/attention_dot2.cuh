@@ -106,7 +106,7 @@ __global__ __launch_bounds__(256) void attention_kernel(Params p) {
     float acc[R][E], peak[R], total[R];
     #pragma unroll
     for (int i = 0; i < R; i++) {
-        peak[i] = -1e30f;
+        peak[i] = -1e29f; // above the masked scores, so a fully masked tile adds nothing
         total[i] = 0.f;
         #pragma unroll
         for (int e = 0; e < E; e++) acc[i][e] = 0.f;
