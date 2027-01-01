@@ -1,4 +1,4 @@
-"""python tests/rocm_profile.py LATENTS.pt [--dino DIR] [--model DIR] : where the time goes while a shape is made (about ten minutes).
+"""python tests/rocm_profile.py LATENTS.pt [--dino DIR] [--model DIR] : where the time goes while a shape is made (ten to twenty minutes).
 
 Needs the shape model. LATENTS.pt holds the saved latents of one chair, so only the parts of interest run: the rough
 decoder twice (the first time includes compiling), one step of the detail model and the detail decoder.

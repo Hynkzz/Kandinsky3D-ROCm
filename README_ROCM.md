@@ -52,13 +52,13 @@ is gated on Hugging Face: accept its license there first, or pass a local copy w
 | Other RDNA 1 to 4 cards | The installer knows them. Not tested |
 
 **RX 5000 and 6000.** PyTorch has no fast attention for these cards, so this repository brings its own kernel (`ops/curope/attention_dot2.cuh`),
-adapted from [flash-attention-rdna2](https://github.com/2kiss/flash-attention-rdna2). AMD's Triton 3.9 cannot compile for them either,
-and the installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of your card and estimates the time for the slowest stage.
+adapted from [flash-attention-rdna2](https://github.com/2kiss/flash-attention-rdna2). AMD's Triton 3.9 for Linux cannot compile for them either,
+and the Linux installer takes 3.8. `tests/rocm_speed_check.py` measures the speed of your card and estimates the time for the slowest stage.
 
 **8 GB cards.** Part of the model waits in system memory and large layers run in pieces when the card is nearly full. Cards with enough memory
 take the same path as before. Measured on an 8 GB NVIDIA RTX 4060 (laptop), which allows comparing with the full weights:
 
-* Geometry: 22 minutes with 30 steps in the detail stage, 13 minutes with `--steps 15`. Peak 6.3 GB.
+* Geometry: 22 minutes with 30 steps in the detail stage (full weights), 13 minutes (int8) with `--steps 15`. Peak 6.3 GB.
 * Textures, default 20 steps: 4 minutes 15 seconds.
 
 If the detail model does not fit, `generate.py` converts its weights to int8 while loading them onto the card (4 instead of 8 GB, no system memory needed).

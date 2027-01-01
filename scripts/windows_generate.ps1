@@ -2,7 +2,7 @@
 #   irm https://raw.githubusercontent.com/Hynkzz/Kandinsky3D-ROCm/rdna2/scripts/windows_generate.ps1 | iex
 # Downloads the shape model (15 GB) into C:\k3d\models and writes C:\k3d\output\chair.glb and C:\k3d\report-model.txt.
 # The image encoder DINOv3 cannot be downloaded without Meta's permission: put its files into C:\k3d\dinov3 first.
-# Only measure where the time goes (about ten minutes, writes C:\k3d\report-profile.txt): $env:K3D_TASK = 'profile'
+# Only measure where the time goes (ten to twenty minutes, writes C:\k3d\report-profile.txt): $env:K3D_TASK = 'profile'
 # Another picture: $env:K3D_IMAGE = 'C:\picture.png' (transparent background). Other step counts: $env:K3D_STEPS = '30'
 & {
     $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
