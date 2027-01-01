@@ -27,7 +27,18 @@ else:
     gpu = "cu" + torch.version.cuda.replace(".", "") + f".abi{abi}.sm" + re.sub("[^a-z0-9]", "", arch.lower())
 
 
+def host_source(folder, file):
+    """On Windows, give C++ files that include HIP headers to hipcc: the Microsoft compiler cannot read them."""
+    path = ROOT / folder / file
+    if not ROCM or os.name != "nt" or path.suffix != ".cpp" or "<torch/extension.h>" not in path.read_text("utf-8"):
+        return file
+    copy = path.with_name(path.stem + "_host.cu")
+    copy.write_text(path.read_text("utf-8"), "utf-8")
+    return str(Path(file).with_name(copy.name))
+
+
 def extension(name, folder, files, *, includes=(), flags=None):
+    files = [host_source(folder, file) for file in files]
     return CUDAExtension(
         name,
         sources=[os.path.normpath(f"{folder}/{file}") for file in files],

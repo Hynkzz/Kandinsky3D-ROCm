@@ -43,6 +43,7 @@ jobs:
           $root = (C:\v\Scripts\rocm-sdk.exe path --root | Select-Object -Last 1).Trim()
           $env:ROCM_HOME = $env:ROCM_PATH = $env:HIP_PATH = $env:HIP_HOME = $env:CUDA_HOME = $root
           $env:PATH = "C:\v\Scripts;$root\bin;$root\lib\llvm\bin;$env:PATH"
+          $env:HIP_DEVICE_LIB_PATH = (Get-ChildItem C:\v\Lib\site-packages\_rocm_sdk_*\lib\llvm\amdgcn\bitcode\ocml.bc | Select-Object -First 1).DirectoryName
           $env:DISTUTILS_USE_SDK = 1; $env:MAX_JOBS = 4; $env:FORCE_CUDA = 1; $env:BUILD_TARGET = 'rocm'
           $env:PYTORCH_ROCM_ARCH = $env:HCC_AMDGPU_TARGET = $env:GPU_ARCHS = $env:GFX
           git clone -q https://github.com/JeffreyXiang/FlexGEMM flex; git -C flex checkout -q $env:FLEX
@@ -50,7 +51,9 @@ jobs:
           import re
           s = open('flex/setup.py').read().replace('c++17', 'c++20')   # torch 2.15 headers need C++20
           s = re.sub(r', "-Xcompiler=[^"]*"', '', s)                     # clang is the compiler here, not nvcc
+          s = s.replace('cuda/ext.cpp', 'cuda/ext_host.cu')              # the Microsoft compiler cannot read HIP headers
           open('flex/setup.py', 'w').write(s)
+          import shutil; shutil.copy('flex/flex_gemm/kernels/cuda/ext.cpp', 'flex/flex_gemm/kernels/cuda/ext_host.cu')
           '@ | python -
           New-Item -ItemType Directory out | Out-Null
           $bad = 0
